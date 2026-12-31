@@ -7,6 +7,11 @@ import type { FromWorker, ToWorker } from './messages';
 import { poseAngles } from './pose';
 import { createTracker, resultToFrame } from './tracker';
 
+/**
+ * The tracker smooths over time and needs a moment to settle. It starts this many seconds before
+ * its stretch, so the face does not jump where two stretches meet.
+ */
+const RUN_UP = 1;
 const PICTURE_WIDTH = 960;
 const REPORT_INTERVAL_MS = 100;
 
@@ -70,10 +75,9 @@ async function run(job: ToWorker & { type: 'start' }) {
     );
   };
 
-  for await (const sample of new VideoSampleSink(video).samples(from, to)) {
+  for await (const sample of new VideoSampleSink(video).samples(Math.max(0, from - RUN_UP), to)) {
     const t = sample.timestamp;
-    // The first sample may begin before `from`: it belongs to the stretch before.
-    if (t < from || t <= lastT) {
+    if (t < 0 || t <= lastT) {
       sample.close();
       continue;
     }
@@ -82,6 +86,7 @@ async function run(job: ToWorker & { type: 'start' }) {
     sample.close();
 
     const result = landmarker.detectForVideo(canvas, t * 1000);
+    if (t < from) continue;
     frames.push(resultToFrame(t, result));
     outlines.push(result.faceLandmarks[0]);
 
