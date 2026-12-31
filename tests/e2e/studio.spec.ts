@@ -178,3 +178,18 @@ test('cancels an export and takes speakers off the table', async ({ page, contex
   await page.locator('#remove').click();
   await expect(page.locator('body')).toHaveAttribute('data-state', 'empty');
 });
+
+test('keeps to four speakers when files arrive in a hurry', async ({ page, context }) => {
+  const anna = await makeRecording(context, 'anna.webm');
+  await page.goto('/');
+  const files = page.locator('#files');
+  await files.setInputFiles([anna, { ...anna, name: 'ben.webm' }]);
+  const others = ['cem', 'dora', 'emil', 'fay'].map((n) => ({ ...anna, name: `${n}.webm` }));
+  await files.setInputFiles(others);
+  await expect(page.locator('#messages')).toContainText('emil.webm and 1 more were not added.');
+  const heads = page.locator('#heads li');
+  await expect(heads).toHaveCount(4);
+  const colours = await heads.evaluateAll((all) => all.map((h) => h.dataset.colour));
+  expect(colours).toEqual(['0', '1', '2', '3']);
+  await expect(page.locator('#add')).toBeHidden();
+});

@@ -33,6 +33,7 @@ export class Session {
 
   private player: Promise<Player> | null = null;
   private ready: Player | null = null;
+  private adding: Promise<void> = Promise.resolve();
   private loading: Promise<void> = Promise.resolve();
   private position = 0;
   private nextId = 1;
@@ -89,10 +90,18 @@ export class Session {
     this.title = title.trim() || UNTITLED;
   }
 
-  async add(files: readonly File[]): Promise<void> {
-    for (const file of files) {
+  /** One after the other, also when more files are dropped while the first ones are opened. */
+  add(files: readonly File[]): Promise<void> {
+    this.adding = this.adding.then(() => this.open(files));
+    return this.adding;
+  }
+
+  private async open(files: readonly File[]): Promise<void> {
+    for (const [i, file] of files.entries()) {
       if (this.speakers.length >= MAX_SPEAKERS) {
-        this.onmessage(`The studio has ${MAX_SPEAKERS} seats. ${file.name} was not added.`);
+        const more = files.length - i - 1;
+        const who = more > 0 ? `${file.name} and ${more} more were` : `${file.name} was`;
+        this.onmessage(`The studio has ${MAX_SPEAKERS} seats. ${who} not added.`);
         break;
       }
       const taken = new Set(this.speakers.map((s) => s.colour));
