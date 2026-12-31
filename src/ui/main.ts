@@ -1,159 +1,216 @@
-import type { Delegate, FromWorker, Preview, ToWorker } from '../track/messages';
-import { poseAngles } from '../track/pose';
-import { createShapeMeters } from './shapes';
+import { clearTemporaryFile } from '../studio/save';
+import { MAX_SPEAKERS, Session } from '../studio/session';
+import { byId, find, fitInput, setText } from './dom';
+import { clamp, clock, onMeter, percent } from './numbers';
+import { Panel } from './panel';
+import { Stage } from './stage';
+import { Timeline } from './timeline';
 
-type State = 'idle' | 'loading' | 'tracking' | 'done' | 'error';
+const JUMP_SECONDS = 5;
+/** News from decoders and trackers comes all the time. Showing them this often is enough. */
+const PROGRESS_MS = 250;
+const MESSAGE_MS = 9000;
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const view = $<HTMLCanvasElement>('view');
-const drop = $<HTMLLabelElement>('drop');
-const fileInput = $<HTMLInputElement>('file');
-const progress = $<HTMLProgressElement>('progress');
-const status = $('status');
-const save = $<HTMLAnchorElement>('save');
-const context = view.getContext('2d') as CanvasRenderingContext2D;
-const showWeights = createShapeMeters($('shapes'));
+const session = new Session();
+const stage = new Stage(session);
+const timeline = new Timeline(session);
+const panel = new Panel(session);
 
-/** `?delegate=CPU` forces CPU tracking, for machines with a broken GPU path. */
-const delegate: Delegate =
-  new URLSearchParams(location.search).get('delegate')?.toUpperCase() === 'CPU' ? 'CPU' : 'GPU';
+const files = byId<HTMLInputElement>('files');
+const title = byId<HTMLInputElement>('title');
+const volume = byId<HTMLInputElement>('volume');
+const save = byId<HTMLButtonElement>('save');
+const exporting = byId<HTMLButtonElement>('export');
+const mix = byId('mix');
 
-let worker: Worker | null = null;
-let contours = new Uint16Array();
+/* ---------- what is shown ---------- */
 
-function setState(state: State, text: string) {
-  document.body.dataset.state = state;
-  status.textContent = text;
+let changed = true;
+let progressed = false;
+let renderedAt = 0;
+session.onchange = () => {
+  changed = true;
+};
+session.onprogress = () => {
+  progressed = true;
+};
+session.onmessage = (text) => {
+  const message = document.createElement('button');
+  message.type = 'button';
+  message.title = 'Dismiss';
+  message.textContent = text;
+  message.addEventListener('click', () => message.remove());
+  byId('messages').append(message);
+  setTimeout(() => message.remove(), MESSAGE_MS);
+};
+
+function setProgress(button: HTMLElement, text: string, share: number): void {
+  setText(find(button, 'span'), text);
+  button.style.setProperty('--done', share.toFixed(3));
 }
 
-function stop() {
-  worker?.terminate();
-  worker = null;
+function render(): void {
+  const { speakers, playing, tracked, exporting: exported } = session;
+  document.body.dataset.state = speakers.length > 0 ? 'working' : 'empty';
+  document.body.dataset.speakers = String(speakers.length);
+  document.body.dataset.air = playing ? 'on' : 'off';
+  setText(byId('sign'), playing ? 'On air' : 'Off air');
+  byId('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  find(byId('play'), 'use').setAttribute('href', playing ? '#i-pause' : '#i-play');
+  setText(byId('total'), `of ${clock(session.duration)}`);
+  byId('add').hidden = speakers.length >= MAX_SPEAKERS;
+
+  save.disabled = tracked !== null;
+  save.hidden = tracked === null && speakers.every((s) => !s.tracking.result);
+  setProgress(
+    save,
+    tracked === null ? 'Save tracks' : `Tracking ${percent(tracked)}`,
+    tracked ?? 0,
+  );
+  exporting.hidden = speakers.every((s) => !s.hasSound);
+  exporting.setAttribute('aria-label', exported === null ? 'Export audio' : 'Cancel the export');
+  setProgress(
+    exporting,
+    exported === null ? 'Export audio' : `Cancel, ${percent(exported)}`,
+    exported ?? 0,
+  );
+
+  stage.render();
+  timeline.render();
+  panel.render();
 }
 
-function reset() {
-  stop();
-  URL.revokeObjectURL(save.href);
-  save.removeAttribute('href');
-  fileInput.value = '';
-  progress.value = 0;
-  context.clearRect(0, 0, view.width, view.height);
-  showPose(null);
-  showWeights(null);
-  setState('idle', 'No video loaded.');
-}
-
-function showPose(angles: ReturnType<typeof poseAngles> | null) {
-  for (const key of ['yaw', 'pitch', 'roll'] as const) {
-    $(key).textContent = angles ? `${angles[key].toFixed(1)}°` : '–';
+let before = performance.now();
+let mixLevel = 0;
+let mixPeak = 0;
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  const elapsed = Math.min(0.25, (now - before) / 1000);
+  before = now;
+  const last = session.time;
+  session.tick();
+  if (changed || (progressed && now - renderedAt > PROGRESS_MS)) {
+    changed = false;
+    progressed = false;
+    renderedAt = now;
+    render();
   }
+  if (session.speakers.length === 0) return;
+
+  const { channels, master } = session.takePeaks();
+  if (session.playing) timeline.view.follow(session.time, Math.max(0, last - elapsed));
+  stage.tick(channels, elapsed);
+  timeline.tick(channels);
+  panel.tick();
+  setText(byId('time'), clock(session.time));
+  mixLevel = Math.max(onMeter(master), mixLevel - elapsed * 1.3);
+  mixPeak = Math.max(mixLevel, mixPeak - elapsed * 0.12);
+  const [bar, peak] = [find(mix, 'i'), find(mix, 'b')];
+  bar.style.transform = `scaleX(${mixLevel.toFixed(3)})`;
+  peak.style.transform = `translateX(${(mixPeak * (mix.clientWidth - 8)).toFixed(1)}px)`;
 }
 
-function showPreview({ image, frame, landmarks }: Preview) {
-  if (view.width !== image.width || view.height !== image.height) {
-    view.width = image.width;
-    view.height = image.height;
-  }
-  context.drawImage(image, 0, 0);
-  image.close();
-  if (landmarks) {
-    context.beginPath();
-    for (let i = 0; i < contours.length; i += 2) {
-      const a = (contours[i] as number) * 2;
-      const b = (contours[i + 1] as number) * 2;
-      context.moveTo((landmarks[a] as number) * view.width, (landmarks[a + 1] as number) * view.height);
-      context.lineTo((landmarks[b] as number) * view.width, (landmarks[b + 1] as number) * view.height);
-    }
-    context.strokeStyle = '#ffd23f';
-    context.lineWidth = Math.max(1, view.width / 640);
-    context.stroke();
-  }
-  showWeights(frame.w);
-  showPose(frame.w ? poseAngles(frame.q) : null);
+/* ---------- controls ---------- */
+
+function jump(seconds: number): void {
+  session.seek(session.time + seconds);
+  timeline.view.follow(session.time);
 }
 
-function clock(seconds: number) {
-  const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+const on = (id: string, action: () => unknown) => byId(id).addEventListener('click', action);
+on('play', () => session.togglePlay());
+on('start', () => jump(-Infinity));
+on('back', () => jump(-JUMP_SECONDS));
+on('forward', () => jump(JUMP_SECONDS));
+on('zoom-in', () => timeline.zoom(0.6));
+on('zoom-out', () => timeline.zoom(1 / 0.6));
+on('zoom-fit', () => timeline.view.show(0, session.duration));
+on('add', () => files.click());
+on('save', () => session.saveTracks());
+on('export', () => (session.exporting === null ? session.exportAudio() : session.cancelExport()));
+byId('lines').addEventListener('change', () => session.onchange());
 
-function missedText(missed: number) {
-  if (missed === 0) return '';
-  return missed === 1 ? ' No face in 1 frame.' : ` No face in ${missed} frames.`;
-}
-
-function start(file: File) {
-  reset();
-  setState('loading', `Opening ${file.name}`);
-  let durationS = 0;
-  let startedAt = 0;
-  const current = new Worker(new URL('../track/worker.ts', import.meta.url), { type: 'module' });
-  worker = current;
-  const send = (message: ToWorker) => current.postMessage(message);
-  const failed = (message: string) => {
-    stop();
-    setState('error', message);
-  };
-
-  current.onerror = (e) => failed(`The tracker could not start. ${e.message ?? ''}`.trim());
-  current.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-    switch (data.type) {
-      case 'info':
-        contours = new Uint16Array(data.contours);
-        durationS = data.durationS;
-        startedAt = performance.now();
-        document.body.dataset.delegate = data.delegate;
-        setState('tracking', 'Tracking');
-        break;
-      case 'preview':
-        showPreview(data);
-        requestAnimationFrame(() => send({ type: 'previewed' }));
-        break;
-      case 'progress': {
-        const fps = data.frames / ((performance.now() - startedAt) / 1000);
-        progress.value = durationS > 0 ? data.t / durationS : 0;
-        status.textContent =
-          `Tracking ${clock(data.t)} of ${clock(durationS)}, ${fps.toFixed(0)} frames/s.` +
-          missedText(data.missed);
-        break;
-      }
-      case 'done':
-        stop();
-        progress.value = 1;
-        save.href = URL.createObjectURL(data.json);
-        save.download = `${file.name.replace(/\.[^.]+$/, '')}.track.json`;
-        setState(
-          'done',
-          `Tracked ${data.frames} frames in ${clock(data.elapsedS)}.${missedText(data.missed)}`,
-        );
-        break;
-      case 'error':
-        failed(data.message);
-    }
-  };
-  send({
-    type: 'start',
-    file,
-    delegate,
-    modelUrl: new URL('models/face_landmarker.task', document.baseURI).href,
-  });
-}
-
-fileInput.addEventListener('change', () => {
-  const file = fileInput.files?.[0];
-  if (file) start(file);
+const KEYS: Record<string, () => unknown> = {
+  ' ': () => session.togglePlay(),
+  ArrowLeft: () => jump(-JUMP_SECONDS),
+  ArrowRight: () => jump(JUMP_SECONDS),
+  Home: () => jump(-Infinity),
+  End: () => jump(Infinity),
+  m: () => session.selected && session.setMuted(session.selected, !session.selected.muted),
+  s: () => session.selected && session.setSolo(session.selected, !session.selected.solo),
+};
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (session.speakers.length === 0) return;
+  const target = e.target as HTMLElement;
+  // Text fields need every key, sliders their arrows, buttons under the focus the space bar.
+  if (target.matches('input:not([type="range"], [type="checkbox"])')) return;
+  if (target.matches('[type="range"]') && /^(Arrow|Home|End)/.test(e.key)) return;
+  if (target.matches('button, [type="checkbox"]') && e.key === ' ') return;
+  const speaker = session.speakers[Number(e.key) - 1];
+  const action = speaker
+    ? () => session.select(speaker)
+    : KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!action) return;
+  e.preventDefault();
+  action();
 });
-$('cancel').addEventListener('click', reset);
-$('again').addEventListener('click', reset);
-
-// Without this, a file dropped beside the target would replace the page.
-for (const type of ['dragover', 'drop']) {
-  window.addEventListener(type, (e) => e.preventDefault());
-}
-drop.addEventListener('dragenter', () => drop.classList.add('over'));
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
-  drop.classList.remove('over');
-  const file = e.dataTransfer?.files[0];
-  if (file) start(file);
+// A click with the mouse does not keep the focus, so the space bar goes on to play and pause.
+document.addEventListener('click', (e) => {
+  if (e.detail > 0) (e.target as Element).closest<HTMLElement>('button, [type="checkbox"]')?.blur();
 });
+
+title.addEventListener('input', () => {
+  session.setTitle(title.value);
+  fitInput(title);
+});
+title.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === 'Escape') title.blur();
+});
+fitInput(title);
+
+volume.dataset.from = 'edge';
+const setVolume = () => {
+  const share = volume.valueAsNumber / 100;
+  volume.style.setProperty('--value', String(share));
+  // Squared, because hearing is not linear.
+  session.setVolume(clamp(share) ** 2);
+};
+volume.addEventListener('input', setVolume);
+setVolume();
+
+/* ---------- files ---------- */
+
+files.addEventListener('change', () => {
+  void session.add([...(files.files ?? [])]);
+  files.value = '';
+});
+const drag = (over: boolean) => {
+  document.body.dataset.drag = over ? 'on' : 'off';
+};
+window.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  drag(true);
+});
+window.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) drag(false);
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drag(false);
+  if (e.dataTransfer?.files.length) void session.add([...e.dataTransfer.files]);
+});
+window.addEventListener('beforeunload', (e) => {
+  if (session.unsaved) e.preventDefault();
+});
+
+if (!('VideoDecoder' in window) || !('AudioWorkletNode' in window)) {
+  setText(
+    byId('invite-note'),
+    'This browser cannot open videos here. Use a current Chrome, Edge or Firefox, and an address that starts with https or localhost.',
+  );
+  files.closest('label')!.hidden = true;
+}
+void clearTemporaryFile();
+// The timeline draws text, so the font has to be there.
+document.fonts.load("450 13px 'Radio Canada'").finally(() => requestAnimationFrame(frame));

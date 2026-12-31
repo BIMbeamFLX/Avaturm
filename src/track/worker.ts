@@ -1,23 +1,33 @@
-import { FaceLandmarker } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny';
 import { BLENDSHAPE_NAMES } from './blendshapes';
-import { serializeTrack, TRACK_FORMAT, TRACK_VERSION, type TrackFrame } from './format';
+import { serializeFrames, type TrackFrame } from './format';
+import type { FrameBatch } from './live';
 import type { FromWorker, ToWorker } from './messages';
-import { createTracker, MODEL_SHA256, resultToFrame, TRACKER_VERSION } from './tracker';
+import { poseAngles } from './pose';
+import { createTracker, resultToFrame } from './tracker';
 
-const PREVIEW_WIDTH = 960;
-const PROGRESS_INTERVAL_MS = 100;
+const PICTURE_WIDTH = 960;
+const REPORT_INTERVAL_MS = 100;
+
+/** The outline is drawn from these points only; the full mesh would be four times as much. */
+const LINES = [
+  ...FaceLandmarker.FACE_LANDMARKS_CONTOURS,
+  ...FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS,
+  ...FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS,
+];
+const OUTLINE = [...new Set(LINES.flatMap(({ start, end }) => [start, end]))];
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
 };
 
-let previewFree = true;
+let pictureWanted = false;
 
 scope.onmessage = ({ data }) => {
-  if (data.type === 'previewed') {
-    previewFree = true;
+  if (data.type === 'look') {
+    pictureWanted = true;
     return;
   }
   run(data).catch((e: unknown) => {
@@ -25,28 +35,21 @@ scope.onmessage = ({ data }) => {
   });
 };
 
-async function run({ file, modelUrl, delegate: preferred }: ToWorker & { type: 'start' }) {
+async function run(job: ToWorker & { type: 'start' }) {
+  const { file, from, to } = job;
   using input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
-  if (!(await input.canRead())) throw new Error('This file is not a supported video format.');
   const video = await input.getPrimaryVideoTrack();
   if (!video) throw new Error('This file has no video track.');
-  if (!(await video.canDecode())) {
-    const codec = (await video.getCodec()) ?? 'unknown';
-    throw new Error(`This browser cannot decode the video codec "${codec}".`);
-  }
-
   const width = await video.getDisplayWidth();
   const height = await video.getDisplayHeight();
-  const durationS = await video.computeDuration();
-  const { landmarker, delegate } = await createTracker(modelUrl, preferred);
+  const { landmarker, delegate } = await createTracker(job.modelUrl, job.delegate);
   scope.postMessage({
     type: 'info',
     width,
     height,
-    durationS,
     delegate,
-    contours: Uint16Array.from(
-      FaceLandmarker.FACE_LANDMARKS_CONTOURS.flatMap(({ start, end }) => [start, end]),
+    lines: Uint16Array.from(
+      LINES.flatMap(({ start, end }) => [OUTLINE.indexOf(start), OUTLINE.indexOf(end)]),
     ),
   });
 
@@ -55,15 +58,22 @@ async function run({ file, modelUrl, delegate: preferred }: ToWorker & { type: '
   if (!context) throw new Error('Could not create a 2D canvas.');
 
   const frames: TrackFrame[] = [];
-  const started = performance.now();
-  let missed = 0;
+  const outlines: (NormalizedLandmark[] | undefined)[] = [];
   let lastT = -1;
-  let lastProgress = 0;
+  let lastReport = 0;
+  const report = () => {
+    const batch = pack(frames.slice(frames.length - outlines.length), outlines);
+    outlines.length = 0;
+    scope.postMessage(
+      { type: 'frames', batch },
+      Object.values(batch).map((values) => values.buffer),
+    );
+  };
 
-  // Every frame is tracked. Only the preview skips frames when the screen is slower.
-  for await (const sample of new VideoSampleSink(video).samples(0)) {
+  for await (const sample of new VideoSampleSink(video).samples(from, to)) {
     const t = sample.timestamp;
-    if (t <= lastT) {
+    // The first sample may begin before `from`: it belongs to the stretch before.
+    if (t < from || t <= lastT) {
       sample.close();
       continue;
     }
@@ -72,48 +82,56 @@ async function run({ file, modelUrl, delegate: preferred }: ToWorker & { type: '
     sample.close();
 
     const result = landmarker.detectForVideo(canvas, t * 1000);
-    const frame = resultToFrame(t, result);
-    frames.push(frame);
-    if (frame.w === null) missed++;
+    frames.push(resultToFrame(t, result));
+    outlines.push(result.faceLandmarks[0]);
 
-    if (previewFree) {
-      previewFree = false;
-      const points = result.faceLandmarks[0];
-      const landmarks = points ? Float32Array.from(points.flatMap(({ x, y }) => [x, y])) : null;
-      const image = await createImageBitmap(canvas, {
-        resizeWidth: Math.min(PREVIEW_WIDTH, width),
-      });
-      scope.postMessage({ type: 'preview', image, frame, landmarks }, [image]);
-    }
     const now = performance.now();
-    if (now - lastProgress > PROGRESS_INTERVAL_MS) {
-      lastProgress = now;
-      scope.postMessage({ type: 'progress', frames: frames.length, missed, t });
-      // Let the "previewed" message in; detection itself never yields.
-      await new Promise((resolve) => setTimeout(resolve));
+    if (now - lastReport < REPORT_INTERVAL_MS && !pictureWanted) continue;
+    lastReport = now;
+    report();
+    if (pictureWanted) {
+      pictureWanted = false;
+      const image = await createImageBitmap(canvas, {
+        resizeWidth: Math.min(PICTURE_WIDTH, width),
+      });
+      scope.postMessage({ type: 'picture', image, t }, [image]);
     }
+    // Let messages in; detection itself never yields.
+    await new Promise((resolve) => setTimeout(resolve));
   }
   landmarker.close();
-  if (frames.length === 0) throw new Error('The video contains no frames.');
+  report();
+  scope.postMessage({ type: 'done', lines: new Blob([serializeFrames(frames)]) });
+}
 
-  const json = serializeTrack({
-    format: TRACK_FORMAT,
-    version: TRACK_VERSION,
-    source: { name: file.name, durationS: Number(durationS.toFixed(6)), width, height },
-    tracker: {
-      name: 'mediapipe-face-landmarker',
-      version: TRACKER_VERSION,
-      modelSha256: MODEL_SHA256,
-      delegate,
-    },
-    blendshapes: [...BLENDSHAPE_NAMES],
-    frames,
+function pack(
+  frames: readonly TrackFrame[],
+  outlines: readonly (NormalizedLandmark[] | undefined)[],
+): FrameBatch {
+  const count = frames.length;
+  const batch = {
+    t: new Float64Array(count),
+    seen: new Uint8Array(count),
+    weights: new Uint8Array(count * BLENDSHAPE_NAMES.length),
+    angles: new Float32Array(count * 3),
+    points: new Uint16Array(count * OUTLINE.length * 2),
+  };
+  frames.forEach((frame, i) => {
+    batch.t[i] = frame.t;
+    const outline = outlines[i];
+    if (frame.w === null || !outline) return;
+    batch.seen[i] = 1;
+    batch.weights.set(
+      frame.w.map((w) => Math.round(w * 255)),
+      i * BLENDSHAPE_NAMES.length,
+    );
+    const { yaw, pitch, roll } = poseAngles(frame.q);
+    batch.angles.set([yaw, pitch, roll], i * 3);
+    const unit = (v: number) => Math.round(65535 * Math.min(1, Math.max(0, v)));
+    batch.points.set(
+      OUTLINE.flatMap((n) => [unit(outline[n]!.x), unit(outline[n]!.y)]),
+      i * OUTLINE.length * 2,
+    );
   });
-  scope.postMessage({
-    type: 'done',
-    json: new Blob([json], { type: 'application/json' }),
-    frames: frames.length,
-    missed,
-    elapsedS: (performance.now() - started) / 1000,
-  });
+  return batch;
 }

@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { BLENDSHAPE_NAMES } from '../../src/track/blendshapes';
-import { MODEL_SHA256, resultToFrame, TRACKER_VERSION } from '../../src/track/tracker';
-import { pairRows } from '../../src/ui/shapes';
+import { resultToFrame } from '../../src/track/tracker';
+import { MODEL_SHA256, TRACKER_VERSION } from '../../src/track/version';
+import { GROUPS } from '../../src/ui/face-values';
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -50, 1];
 type Result = Parameters<typeof resultToFrame>[1];
@@ -44,7 +45,9 @@ describe('resultToFrame', () => {
 
 describe('pinned tracker', () => {
   test('the installed version is the recorded one', () => {
-    const pkg = JSON.parse(readFileSync('node_modules/@mediapipe/tasks-vision/package.json', 'utf8'));
+    const pkg = JSON.parse(
+      readFileSync('node_modules/@mediapipe/tasks-vision/package.json', 'utf8'),
+    );
     expect(pkg.version).toBe(TRACKER_VERSION);
   });
 
@@ -54,9 +57,12 @@ describe('pinned tracker', () => {
   });
 });
 
-test('meters show every blendshape once', () => {
-  const shown = pairRows(BLENDSHAPE_NAMES).flatMap((r) =>
-    [r.left, r.right, r.single].filter((i) => i >= 0),
-  );
-  expect(shown.sort((a, b) => a - b)).toEqual(BLENDSHAPE_NAMES.map((_, i) => i));
+test('the panel shows every blendshape once, pairs in one row', () => {
+  const rows = GROUPS.flatMap(([, group]) => group);
+  const shown = rows.flatMap(([, right, left]) => (left ? [right, left] : [right]));
+  expect(shown.sort()).toEqual([...BLENDSHAPE_NAMES].sort());
+  for (const [label, right, left] of rows) {
+    if (left) expect(left, label).toBe(right.replace(/Right$/, 'Left'));
+    else expect(right, label).not.toMatch(/(Left|Right)$/);
+  }
 });

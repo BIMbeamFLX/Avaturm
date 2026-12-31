@@ -1,0 +1,313 @@
+import { SAMPLE_RATE } from '../audio/format';
+import type { Status } from '../audio/messages';
+import { Player } from '../audio/player';
+import { clampVoice, NATURAL, type VoiceSettings } from '../voice/settings';
+import { type Conversation, listen } from './conversation';
+import { download, exportAudio, fileName } from './save';
+import { Speaker } from './speaker';
+
+export const MAX_SPEAKERS = 4;
+
+/** Trackers that run at the same time. More than six get into each other's way. */
+const MAX_TRACKERS = Math.min(6, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)));
+
+const UNTITLED = 'Untitled episode';
+
+/** Everything that is on the desk: the speakers, the playhead and what is running. */
+export class Session {
+  title = UNTITLED;
+  readonly speakers: Speaker[] = [];
+  selected: Speaker | null = null;
+  playing = false;
+  /** Share 0..1 of a running export. */
+  exporting: number | null = null;
+  /** The speaker whose original is heard while a button is held. */
+  bypassed: Speaker | null = null;
+
+  /** Something on the desk has changed. */
+  onchange: () => void = () => {};
+  /** More of the recordings has been heard or tracked. Comes many times per second. */
+  onprogress: () => void = () => {};
+  /** Something the user must know. */
+  onmessage: (text: string) => void = () => {};
+
+  private player: Promise<Player> | null = null;
+  private ready: Player | null = null;
+  private loading: Promise<void> = Promise.resolve();
+  private position = 0;
+  private nextId = 1;
+  private trackers = 0;
+  private abort: AbortController | null = null;
+  private peaks: Status['peaks'] = { channels: [], master: 0 };
+  private volume = 1;
+  private talk: Conversation | null = null;
+
+  /** Seconds until the last speaker has ended. */
+  get duration(): number {
+    return Math.max(0, ...this.speakers.map((s) => s.offset + s.duration));
+  }
+
+  /** Playhead in seconds: the moment that is heard right now. */
+  get time(): number {
+    return Math.min(this.duration, this.ready?.time ?? this.position);
+  }
+
+  /** Who speaks when. */
+  get conversation(): Conversation {
+    this.talk ??= listen(this.speakers);
+    return this.talk;
+  }
+
+  /** Share 0..1 of all videos that has been tracked, or null when no tracker works. */
+  get tracked(): number | null {
+    const working = this.speakers.some((s) => ['waiting', 'running'].includes(s.tracking.step));
+    if (!working) return null;
+    const sum = (of: (s: Speaker) => number) => this.speakers.reduce((n, s) => n + of(s), 0);
+    return sum((s) => s.duration * s.tracking.progress) / sum((s) => s.duration);
+  }
+
+  /** There is work that would be lost with the page. */
+  get unsaved(): boolean {
+    return this.speakers.some((s) => !s.tracking.saved && s.tracking.track.frames > 0);
+  }
+
+  isHeard(speaker: Speaker): boolean {
+    return speaker.solo || (!speaker.muted && !this.speakers.some((s) => s.solo));
+  }
+
+  /** Peaks 0..1 since the last call, per speaker and for the sum. Nothing for the unheard. */
+  takePeaks(): Status['peaks'] {
+    const { channels, master } = this.peaks;
+    this.peaks = { channels: [], master: 0 };
+    return {
+      channels: this.speakers.map((s, i) => (this.isHeard(s) ? (channels[i] ?? 0) : 0)),
+      master,
+    };
+  }
+
+  setTitle(title: string): void {
+    this.title = title.trim() || UNTITLED;
+  }
+
+  async add(files: readonly File[]): Promise<void> {
+    for (const file of files) {
+      if (this.speakers.length >= MAX_SPEAKERS) {
+        this.onmessage(`The studio has ${MAX_SPEAKERS} seats. ${file.name} was not added.`);
+        break;
+      }
+      const taken = new Set(this.speakers.map((s) => s.colour));
+      const colour = [0, 1, 2, 3].find((c) => !taken.has(c)) ?? 0;
+      try {
+        const speaker = await Speaker.open(file, this.nextId++, colour);
+        speaker.ontracking = () => this.onprogress();
+        speaker.onsound = () => {
+          this.talk = null;
+          this.onprogress();
+        };
+        if (this.time > 0) speaker.seek(this.time);
+        this.speakers.push(speaker);
+        this.talk = null;
+        this.selected ??= speaker;
+        if (!speaker.hasSound) this.onmessage(`${file.name} has no sound this browser can play.`);
+      } catch (e) {
+        this.onmessage(e instanceof Error ? e.message : String(e));
+      }
+      this.onchange();
+    }
+    void this.reload();
+    this.hireTrackers();
+  }
+
+  remove(speaker: Speaker): void {
+    const index = this.speakers.indexOf(speaker);
+    if (index < 0) return;
+    speaker.close();
+    this.speakers.splice(index, 1);
+    this.talk = null;
+    if (this.selected === speaker) {
+      this.selected = this.speakers[Math.min(index, this.speakers.length - 1)] ?? null;
+    }
+    this.onchange();
+    void this.reload();
+  }
+
+  select(speaker: Speaker): void {
+    this.selected = speaker;
+    this.onchange();
+  }
+
+  rename(speaker: Speaker, name: string): void {
+    speaker.name = name.trim() || speaker.name;
+    this.onchange();
+  }
+
+  setVoice(speaker: Speaker, voice: Partial<VoiceSettings>): void {
+    speaker.voice = clampVoice({ ...speaker.voice, ...voice });
+    this.updateChannels();
+  }
+
+  setMuted(speaker: Speaker, on: boolean): void {
+    speaker.muted = on;
+    this.updateChannels();
+  }
+
+  setSolo(speaker: Speaker, on: boolean): void {
+    speaker.solo = on;
+    this.updateChannels();
+  }
+
+  setOffset(speaker: Speaker, seconds: number): void {
+    const { time } = this;
+    speaker.offset = Math.max(0, seconds);
+    this.talk = null;
+    this.seek(time);
+    this.onchange();
+  }
+
+  /** Let the original of one speaker be heard, or null for the changed voices. */
+  bypass(speaker: Speaker | null): void {
+    this.bypassed = speaker;
+    this.updateChannels();
+  }
+
+  /** What the person at the desk hears. Exports are not affected. */
+  setVolume(gain: number): void {
+    this.volume = gain;
+    this.ready?.setVolume(gain);
+  }
+
+  seek(time: number): void {
+    this.seekSound(time);
+    for (const speaker of this.speakers) speaker.seek(this.position);
+  }
+
+  async togglePlay(): Promise<void> {
+    if (this.playing) {
+      this.playing = false;
+      this.ready?.pause();
+    } else if (this.speakers.length > 0) {
+      const atEnd = this.time >= this.duration - 0.05;
+      if (atEnd || this.speakers.some((s) => s.followsTracker)) this.seek(atEnd ? 0 : this.time);
+      this.playing = true;
+      await this.loading;
+      if (this.playing) await this.ready?.play();
+    }
+    this.onchange();
+  }
+
+  /** Call once per animation frame: moves the pictures to what is heard. */
+  tick(): void {
+    if (!this.playing) return;
+    const { time } = this;
+    for (const speaker of this.speakers) speaker.tick(time);
+  }
+
+  saveTracks(): void {
+    for (const { tracking, file } of this.speakers) {
+      if (!tracking.result) continue;
+      download(tracking.result, fileName(file.name.replace(/\.[^.]+$/, ''), '.track.json'));
+      tracking.saved = true;
+    }
+  }
+
+  /** Must start with a click, or the browser refuses to ask where to save. */
+  async exportAudio(): Promise<void> {
+    const heard = this.speakers.filter((s) => s.hasSound && this.isHeard(s));
+    if (heard.length === 0) {
+      this.onmessage('Nobody can be heard. Unmute a speaker first.');
+      return;
+    }
+    this.abort = new AbortController();
+    try {
+      const job = {
+        speakers: heard.map(({ file, voice, offset }) => ({
+          file,
+          voice,
+          offset: Math.round(offset * SAMPLE_RATE),
+        })),
+        length: Math.round(this.duration * SAMPLE_RATE),
+      };
+      await exportAudio(job, fileName(this.title, '.wav'), this.abort.signal, (done) => {
+        this.exporting = done;
+        this.onchange();
+      });
+      this.onmessage('The audio is saved.');
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        this.onmessage(`The export failed. ${e instanceof Error ? e.message : String(e)}`);
+      }
+    } finally {
+      this.exporting = null;
+      this.onchange();
+    }
+  }
+
+  cancelExport(): void {
+    this.abort?.abort();
+  }
+
+  private seekSound(time: number): void {
+    this.position = Math.min(this.duration, Math.max(0, time));
+    this.ready?.seek(
+      this.position,
+      this.speakers.map((s) => s.offset),
+      this.duration,
+    );
+  }
+
+  /** Give the player the current files. Runs one after the other. */
+  private reload(): Promise<void> {
+    this.loading = this.loading.then(async () => {
+      try {
+        this.player ??= Player.create();
+        const player = await this.player;
+        player.onstatus = (status) => this.follow(status);
+        await player.open(this.speakers.map((s) => s.file));
+        this.ready = player;
+        player.setVolume(this.volume);
+        this.updateChannels();
+        // The pictures stay as they are: they may still follow their trackers.
+        this.seekSound(this.time);
+        if (this.speakers.length === 0) this.playing = false;
+      } catch (e) {
+        this.onmessage(`Sound does not work. ${e instanceof Error ? e.message : String(e)}`);
+      }
+    });
+    return this.loading;
+  }
+
+  private follow({ state, position, peaks }: Status): void {
+    peaks.channels.forEach((peak, i) => {
+      this.peaks.channels[i] = Math.max(peak, this.peaks.channels[i] ?? 0);
+    });
+    this.peaks.master = Math.max(peaks.master, this.peaks.master);
+    if (this.playing && state === 'paused' && position >= this.duration * SAMPLE_RATE) {
+      this.playing = false;
+      this.onchange();
+    }
+  }
+
+  private updateChannels(): void {
+    this.ready?.channels(
+      this.speakers.map((s) => ({
+        voice: s === this.bypassed ? { ...NATURAL, level: s.voice.level } : s.voice,
+        audible: this.isHeard(s),
+      })),
+    );
+    this.onchange();
+  }
+
+  /** Give every free tracker a stretch of the speaker who has got the least so far. */
+  private hireTrackers(): void {
+    while (this.trackers < MAX_TRACKERS) {
+      const least = Math.min(...this.speakers.map((s) => s.tracking.begun));
+      const next = this.speakers.find((s) => s.tracking.begun === least);
+      if (!next || least === Infinity) return;
+      this.trackers++;
+      void next.tracking.trackNext().then(() => {
+        this.trackers--;
+        this.hireTrackers();
+      });
+    }
+  }
+}

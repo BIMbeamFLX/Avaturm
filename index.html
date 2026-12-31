@@ -5,39 +5,197 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Avaturm</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
-  <body data-state="idle">
-    <header>
-      <h1>Avaturm</h1>
-      <p>Nothing leaves this computer.</p>
+  <body data-state="empty" data-air="off">
+    <svg class="symbols" aria-hidden="true">
+      <symbol id="i-pencil" viewBox="0 0 20 20"><path d="M4 16l.8-3.4L13.2 4.2l2.6 2.6L7.4 15.2zM11.6 5.8l2.6 2.6" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12" /></symbol>
+      <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 5v14" /><path class="solid" d="M19 5.5v13L9 12z" /></symbol>
+      <symbol id="i-back" viewBox="0 0 28 28"><path d="M9.5 5.5L5.5 9.5l4 4" /><path d="M6 9.5h9.5a7 7 0 1 1-6.6 9.4" /></symbol>
+      <symbol id="i-forward" viewBox="0 0 28 28"><path d="M18.5 5.5l4 4-4 4" /><path d="M22 9.5h-9.5a7 7 0 1 0 6.6 9.4" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M7.5 4.5v15L19.5 12z" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path class="solid" d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z" /></symbol>
+      <symbol id="i-muted" viewBox="0 0 24 24"><path class="solid" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" /></symbol>
+      <symbol id="i-noface" viewBox="0 0 24 24"><path stroke-dasharray="2.6 3" d="M12 4c4.4 0 7 3 7 7.5S16.2 20 12 20s-7-4-7-8.5S7.6 4 12 4z" /></symbol>
+      <symbol id="i-ear" viewBox="0 0 24 24"><path d="M7 10.5C7 6.8 9.2 4.5 12.3 4.5s5.2 2.2 5.2 5.3c0 4.2-4 4.6-4 7.7 0 1.3-1 2.3-2.3 2.3S9 18.9 8.7 17.7" /><path d="M9.8 10.6c0-1.9 1-3 2.5-3s2.4 1 2.4 2.5c0 1.7-1.7 2-1.7 3.4" /></symbol>
+    </svg>
+
+    <header class="bar">
+      <h1 class="brand">
+        <svg class="tower" viewBox="0 0 18 32" aria-hidden="true"><path class="mast" d="M9 .5v7" /><path class="shaft" d="M7.9 13h2.2l1.7 19H6.2z" /><circle class="ball" cx="9" cy="11" r="5" /></svg>
+        Avaturm
+      </h1>
+      <label class="fit title">
+        <input id="title" type="text" size="1" aria-label="Episode title" placeholder="Untitled episode" autocomplete="off" spellcheck="false" />
+        <svg aria-hidden="true"><use href="#i-pencil" /></svg>
+      </label>
+      <p class="local">Nothing leaves this computer</p>
+      <div class="actions">
+        <button type="button" id="save" title="One file per speaker with every movement of the face"><i></i><span></span></button>
+        <button type="button" id="export" class="main" title="The whole episode with the changed voices, as one WAV file"><i></i><span></span></button>
+      </div>
     </header>
-    <main>
-      <section class="stage" aria-label="Video">
-        <canvas id="view" width="960" height="540"></canvas>
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept="video/*,.mkv,.mov" />
-          <strong>Choose a video</strong>
-          <span>or drop it here. One file per speaker.</span>
-        </label>
-        <progress id="progress" max="1" value="0" aria-label="Tracking progress"></progress>
-        <div class="bar">
-          <p id="status" role="status">No video loaded.</p>
-          <button id="cancel" type="button">Cancel</button>
-          <button id="again" type="button">Choose another video</button>
-          <a id="save" class="button" download>Save track</a>
+
+    <main class="room">
+      <section class="stage" id="stage" aria-label="Speakers">
+        <canvas class="light" aria-hidden="true"></canvas>
+        <canvas class="wood" aria-hidden="true"></canvas>
+        <ol class="seats" id="seats"></ol>
+        <p class="sign" id="sign" role="status">Off air</p>
+        <label class="lines"><input type="checkbox" id="lines" checked />Face lines</label>
+      </section>
+
+      <aside class="panel" id="panel" aria-label="Selected speaker">
+        <div class="who">
+          <label class="fit plate"><input id="name" type="text" size="1" aria-label="Name" title="Rename" autocomplete="off" spellcheck="false" /></label>
+          <div class="tabs" id="tabs" role="tablist" aria-label="Settings">
+            <button type="button" role="tab" id="tab-voice" aria-controls="voice" data-tab="voice">Voice</button>
+            <button type="button" role="tab" id="tab-face" aria-controls="face" data-tab="face">Face</button>
+            <button type="button" role="tab" id="tab-video" aria-controls="video" data-tab="video">Video</button>
+          </div>
         </div>
-      </section>
-      <section class="values" aria-label="Live values">
-        <dl class="pose">
-          <div><dt>Yaw</dt><dd id="yaw">–</dd></div>
-          <div><dt>Pitch</dt><dd id="pitch">–</dd></div>
-          <div><dt>Roll</dt><dd id="roll">–</dd></div>
-        </dl>
-        <div id="shapes"></div>
-      </section>
+        <section class="part voice" id="voice" role="tabpanel" aria-labelledby="tab-voice">
+          <div class="presets" id="presets" role="radiogroup" aria-label="Preset"></div>
+          <div class="sliders" id="sliders"></div>
+          <button type="button" class="original" id="original" aria-pressed="false"><svg aria-hidden="true"><use href="#i-ear" /></svg><span>Hold to hear the original</span></button>
+        </section>
+        <section class="part face" id="face" role="tabpanel" aria-labelledby="tab-face">
+          <div class="angles">
+            <canvas id="head" width="112" height="128" aria-hidden="true"></canvas>
+            <dl>
+              <div><dt>Turn</dt><dd id="yaw" title="Yaw"></dd></div>
+              <div><dt>Nod</dt><dd id="pitch" title="Pitch"></dd></div>
+              <div><dt>Tilt</dt><dd id="roll" title="Roll"></dd></div>
+            </dl>
+          </div>
+          <p class="sides"><span><b></b>’s right</span><span><b></b>’s left</span></p>
+          <div class="shapes" id="shapes"></div>
+        </section>
+        <section class="part video" id="video" role="tabpanel" aria-labelledby="tab-video">
+          <dl class="facts">
+            <div><dt>File</dt><dd id="file-name"></dd></div>
+            <div><dt>Length</dt><dd id="file-length"></dd></div>
+            <div><dt>Picture</dt><dd id="file-size"></dd></div>
+          </dl>
+          <label class="offset">Starts at<input id="offset" type="number" min="0" step="0.05" value="0" /><span>seconds into the episode</span></label>
+          <p class="hint">Raise this for a recording that was started late, until the voices fit together.</p>
+          <button type="button" class="remove" id="remove">Remove from the episode</button>
+        </section>
+      </aside>
     </main>
+
+    <section class="table" aria-label="Timeline">
+      <div class="corner"><button type="button" id="add" class="add"><svg aria-hidden="true"><use href="#i-plus" /></svg>Add speaker</button></div>
+      <ol class="heads" id="heads"></ol>
+      <div class="score" id="score" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0">
+        <canvas></canvas>
+        <div class="peek" id="peek" hidden><span><b></b><i></i></span></div>
+        <svg class="playhead" id="playhead" aria-hidden="true"><circle class="halo" cx="12" r="11" /><path class="mast" /><path class="shaft" /><circle class="ball" cx="12" r="6.5" /><circle class="ring" cx="12" r="9" /><circle class="bead" cx="12" r="6" /></svg>
+      </div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg aria-hidden="true"><use href="#i-minus" /></svg></button>
+        <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg aria-hidden="true"><use href="#i-plus" /></svg></button>
+        <button type="button" id="zoom-fit">Whole episode</button>
+      </div>
+      <div class="overview" id="overview" aria-hidden="true"><canvas></canvas><b class="mark"></b><div class="window"><i></i><i></i></div></div>
+      <div class="transport">
+        <p class="time"><time id="time">0:00</time><span id="total"></span></p>
+        <div class="keys" role="group" aria-label="Playback">
+          <button type="button" id="start" aria-label="To start" title="To start (Home)"><svg aria-hidden="true"><use href="#i-start" /></svg></button>
+          <button type="button" id="back" aria-label="Back 5 seconds" title="Back 5 seconds (left arrow)"><svg aria-hidden="true"><use href="#i-back" /></svg><b>5</b></button>
+          <button type="button" id="play" class="play" aria-label="Play" title="Play or pause (space)"><svg aria-hidden="true"><use href="#i-play" /></svg></button>
+          <button type="button" id="forward" aria-label="Forward 5 seconds" title="Forward 5 seconds (right arrow)"><svg aria-hidden="true"><use href="#i-forward" /></svg><b>5</b></button>
+        </div>
+        <div class="out">
+          <div class="mix"><span>Mix level</span><div class="meter" id="mix" aria-hidden="true"><i></i><b></b></div></div>
+          <label class="volume"><span>Listening volume</span><input id="volume" type="range" min="0" max="100" value="100" /></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="welcome" aria-label="Add speakers">
+      <svg class="scene" viewBox="0 0 1440 848" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <pattern id="slats" width="26" height="40" patternUnits="userSpaceOnUse"><path fill="#22342e" d="M0 0h26v40H0z" /><path fill="#1b2a24" d="M0 0h6v40H0z" /><path fill="#2a3f37" d="M6 0h2v40H6z" /></pattern>
+          <pattern id="foam" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#16231e" opacity=".2" /><circle cx="5.5" cy="5.5" r="1.1" fill="#16231e" opacity=".2" /></pattern>
+          <radialGradient id="round" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".42" /><stop offset=".45" stop-color="#fff" stop-opacity="0" /><stop offset="1" stop-color="#16231e" stop-opacity=".45" /></radialGradient>
+          <linearGradient id="stem"><stop offset="0" stop-color="#1b2823" /><stop offset=".35" stop-color="#6d7f77" /><stop offset=".6" stop-color="#2b3a34" /><stop offset="1" stop-color="#121c18" /></linearGradient>
+          <linearGradient id="felt" x2="0" y2="1"><stop offset="0" stop-color="#4b6a5c" /><stop offset="1" stop-color="#2b4038" /></linearGradient>
+          <radialGradient id="pool" gradientUnits="userSpaceOnUse" cx="720" cy="150" r="760" gradientTransform="matrix(1 0 0 .62 0 57)"><stop offset="0" stop-color="#ffe2a8" stop-opacity=".5" /><stop offset=".4" stop-color="#ffd58c" stop-opacity=".17" /><stop offset="1" stop-color="#ffd58c" stop-opacity="0" /></radialGradient>
+          <radialGradient id="dusk" gradientUnits="userSpaceOnUse" cx="720" cy="300" r="900"><stop offset=".45" stop-color="#0c1713" stop-opacity="0" /><stop offset="1" stop-color="#0c1713" stop-opacity=".62" /></radialGradient>
+          <radialGradient id="shine" gradientUnits="userSpaceOnUse" cx="720" cy="560" r="640" gradientTransform="matrix(1 0 0 .5 0 280)"><stop offset="0" stop-color="#fffbe6" stop-opacity=".62" /><stop offset="1" stop-color="#fffbe6" stop-opacity="0" /></radialGradient>
+          <g id="chair">
+            <path fill="#1a2923" d="M-74 480c-10-92-8-150 14-172 18-17 102-17 120 0 22 22 24 80 14 172z" />
+            <path fill="url(#felt)" d="M-62 480c-8-84-6-138 10-156 14-14 90-14 104 0 16 18 18 72 10 156z" />
+            <path fill="none" stroke="#1a2923" stroke-width="2.5" opacity=".55" d="M-34 330c-6 40-6 90-3 150M34 330c6 40 6 90 3 150M0 324v156" />
+          </g>
+          <g id="microphone">
+            <ellipse cx="5" cy="521" rx="47" ry="11" fill="#16231e" opacity=".16" />
+            <ellipse cy="514" rx="40" ry="10" fill="#0f1a16" />
+            <ellipse cy="510" rx="40" ry="10" fill="#26352f" />
+            <path fill="url(#stem)" d="M-8 388H8l6 122h-28z" />
+            <path fill="#0f1a16" d="M-12 382h24v9h-24z" />
+            <circle cy="352" r="33" fill="currentColor" />
+            <circle cy="352" r="33" fill="url(#foam)" />
+            <circle cy="352" r="33" fill="url(#round)" />
+          </g>
+          <path id="cable-0" d="M250 516C250 600 96 604 104 694S236 790 214 880" />
+          <path id="cable-1" d="M556 516C554 548 462 536 392 556S286 634 304 712S396 800 368 880" />
+          <path id="cable-2" d="M884 516C886 548 978 536 1048 556S1154 634 1136 712S1044 800 1072 880" />
+          <path id="cable-3" d="M1190 516C1190 596 1346 612 1334 700S1206 792 1236 880" />
+        </defs>
+        <path fill="url(#slats)" d="M0-40h1440v520H0z" />
+        <path fill="url(#pool)" d="M0-40h1440v520H0z" />
+        <path fill="url(#dusk)" d="M0-40h1440v520H0z" />
+        <path fill="none" stroke="#101b17" stroke-width="3" d="M720-40V62" />
+        <path fill="#101b17" d="M706 58h28v14h-28z" />
+        <path fill="#e9eddf" d="M604 148c6-52 54-78 116-78s110 26 116 78z" />
+        <path fill="#c3cdbc" d="M604 148c3-28 18-48 42-60-10 16-16 36-17 60zM836 148c-3-28-18-48-42-60 10 16 16 36 17 60z" opacity=".7" />
+        <ellipse cx="720" cy="148" rx="116" ry="13" fill="#fff1c9" />
+        <use href="#chair" x="250" /><use href="#chair" x="556" /><use href="#chair" x="884" /><use href="#chair" x="1190" />
+        <path class="top" d="M0 470h1440v420H0z" />
+        <path fill="url(#shine)" d="M0 470h1440v420H0z" />
+        <path fill="#8c9a89" d="M0 468h1440v3H0z" />
+        <g class="shadows" transform="translate(4 5)"><use href="#cable-0" /><use href="#cable-1" /><use href="#cable-2" /><use href="#cable-3" /></g>
+        <g class="cables"><use href="#cable-0" data-colour="0" /><use href="#cable-1" data-colour="1" /><use href="#cable-2" data-colour="2" /><use href="#cable-3" data-colour="3" /></g>
+        <use href="#microphone" x="250" data-colour="0" /><use href="#microphone" x="556" data-colour="1" /><use href="#microphone" x="884" data-colour="2" /><use href="#microphone" x="1190" data-colour="3" />
+      </svg>
+      <div class="invite">
+        <h2>Drop one video per speaker</h2>
+        <label class="choose"><input type="file" id="files" accept="video/*,.mkv,.mov" multiple />Choose files</label>
+        <p id="invite-note">One to four people. MP4, MOV, MKV or WebM.</p>
+      </div>
+    </section>
+
+    <div class="messages" id="messages" role="log" aria-label="Messages"></div>
+
+    <template id="seat">
+      <li class="seat">
+        <div class="frame"><canvas class="outline" aria-hidden="true"></canvas></div>
+        <button type="button" class="pick"></button>
+        <div class="names">
+          <span class="plate"></span>
+          <span class="note" data-note="muted"><svg aria-hidden="true"><use href="#i-muted" /></svg>Muted</span>
+          <span class="note" data-note="silent"><svg aria-hidden="true"><use href="#i-muted" /></svg>No sound</span>
+          <span class="note" data-note="tracking"></span>
+          <span class="note" data-note="failed"><svg aria-hidden="true"><use href="#i-noface" /></svg>Face not tracked</span>
+          <span class="note" data-note="noface"><svg aria-hidden="true"><use href="#i-noface" /></svg>No face right now</span>
+        </div>
+        <span class="level" aria-hidden="true"><i></i></span>
+      </li>
+    </template>
+
+    <template id="lane">
+      <li class="head">
+        <button type="button" class="name"></button>
+        <div class="toggles"><button type="button" class="mute">Mute</button><button type="button" class="solo">Solo</button></div>
+        <p></p>
+      </li>
+    </template>
+
     <script type="module" src="/src/ui/main.ts"></script>
   </body>
 </html>

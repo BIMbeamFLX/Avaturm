@@ -1,9 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type BrowserContext, expect, test } from '@playwright/test';
-import { makeSyntheticVideo } from './synthetic-video';
+import { exportAudio, openStudio, playhead, waitUntilTracked, withoutSaveDialog } from './studio';
+import { makeRecording } from './synthetic-video';
 
 const FOREIGN = 'https://foreign.invalid/';
+const POLICY = 'content-security-policy';
 
 /** Record and block every request that leaves our origin, from pages and from workers. */
 async function watchForeignRequests(context: BrowserContext, baseURL: string): Promise<string[]> {
@@ -22,23 +24,39 @@ test.describe('without the policy as a safety net', () => {
   test.use({ bypassCSP: true });
 
   test('a full run asks no other origin for anything', async ({ page, context, baseURL }) => {
-    const buffer = await makeSyntheticVideo(context);
-    // The worker's policy comes from its response header, bypassCSP does not cover it.
-    await context.route('**/assets/worker-*.js', async (route) => {
+    await withoutSaveDialog(page);
+    const anna = await makeRecording(context, 'anna.webm');
+    // A worker has the policy of its own response, bypassCSP does not cover it.
+    const scripts = new Set<string>();
+    await context.route('**/assets/*.js', async (route) => {
       const response = await route.fetch();
       const headers = response.headers();
-      delete headers['content-security-policy'];
+      delete headers[POLICY];
+      scripts.add(new URL(route.request().url()).pathname.replace(/^.*\/|-[^-]+$/g, ''));
       await route.fulfill({ response, headers });
     });
     const foreign = await watchForeignRequests(context, baseURL!);
 
-    await page.goto('/');
-    await page.locator('#file').setInputFiles({ name: 'a.webm', mimeType: 'video/webm', buffer });
-    await expect(page.locator('body')).toHaveAttribute('data-state', 'done', { timeout: 45_000 });
+    await openStudio(page, [anna]);
+    await page.getByRole('radio', { name: 'Cathedral' }).click();
+    await page.locator('#play').click();
+    await expect.poll(() => playhead(page)).toBeGreaterThan(1);
+    await exportAudio(page);
+    await waitUntilTracked(page);
+    await page.locator('#save').click();
+    // Every worker has run. Chromium does not show the audio worklet here, but that one has no
+    // way to ask for anything: no fetch, no sockets, and the policy covers its imports.
+    expect([...scripts]).toEqual(
+      expect.arrayContaining(['worker', 'feed-worker', 'waveform-worker', 'export-worker']),
+    );
     expect(foreign).toEqual([]);
   });
 
-  test('the check notices a foreign request from page and worker', async ({ page, context, baseURL }) => {
+  test('the check notices a foreign request from page and worker', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await context.route('**/__probe-worker.js', (route) =>
       route.fulfill({
         contentType: 'text/javascript',
@@ -57,7 +75,7 @@ test.describe('without the policy as a safety net', () => {
   });
 });
 
-test('the policy blocks foreign requests in page and worker', async ({ page, request }) => {
+test('the policy blocks foreign requests in page and workers', async ({ page, request }) => {
   await page.goto('/');
   const blocked = await page.evaluate(
     (url) =>
@@ -69,10 +87,12 @@ test('the policy blocks foreign requests in page and worker', async ({ page, req
   );
   expect(blocked).toBe('connect-src');
 
-  const assets = await readdir('dist/assets');
-  const worker = assets.find((name) => /^worker-.*\.js$/.test(name));
-  const response = await request.get(`/assets/${worker}`);
-  expect(response.headers()['content-security-policy']).toContain("connect-src 'self'");
+  const scripts = (await readdir('dist/assets')).filter((name) => name.endsWith('.js'));
+  expect(scripts.length).toBeGreaterThan(5);
+  for (const name of scripts) {
+    const response = await request.get(`/assets/${name}`);
+    expect(response.headers()[POLICY], name).toContain("connect-src 'self'");
+  }
 });
 
 test('the build contains no known telemetry or CDN address', async () => {

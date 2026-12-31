@@ -124,9 +124,19 @@ export function parseTrack(json: string): Track {
   return { format: TRACK_FORMAT, version: TRACK_VERSION, source, tracker, blendshapes, frames };
 }
 
-/** One frame per line: readable, diffable, and still plain JSON. */
-export function serializeTrack(track: Track): string {
-  const { frames, ...head } = track;
-  const lines = frames.map((f) => JSON.stringify(f)).join(',\n');
-  return `${JSON.stringify(head).slice(0, -1)},"frames":[\n${lines}\n]}\n`;
+/** Frames as they stand in the file, one per line. */
+export function serializeFrames(frames: readonly TrackFrame[]): string {
+  return frames.map((f) => JSON.stringify(f)).join(',\n');
+}
+
+/** A track file made of serialized stretches of frames, in order: plain JSON that diffs well. */
+export function trackFile(
+  head: Omit<Track, 'frames'>,
+  stretches: readonly (string | Blob)[],
+): Blob {
+  const lines = stretches
+    .filter((s) => (typeof s === 'string' ? s.length : s.size) > 0)
+    .flatMap((s, i) => (i === 0 ? [s] : [',\n', s]));
+  const start = `${JSON.stringify(head).slice(0, -1)},"frames":[\n`;
+  return new Blob([start, ...lines, '\n]}\n'], { type: 'application/json' });
 }

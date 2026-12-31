@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { BLENDSHAPE_NAMES } from '../../src/track/blendshapes';
-import { parseTrack, serializeTrack, TrackFormatError, type Track } from '../../src/track/format';
+import {
+  parseTrack,
+  serializeFrames,
+  type Track,
+  TrackFormatError,
+  trackFile,
+} from '../../src/track/format';
 
 const weights = () => BLENDSHAPE_NAMES.map((_, i) => i / 100);
 
@@ -17,27 +23,36 @@ const valid = (): Track => ({
   ],
 });
 
+const written = ({ frames, ...head }: Track) => trackFile(head, [serializeFrames(frames)]).text();
+
 describe('track format', () => {
-  test('survives a round trip', () => {
-    expect(parseTrack(serializeTrack(valid()))).toEqual(valid());
+  test('survives a round trip', async () => {
+    expect(parseTrack(await written(valid()))).toEqual(valid());
   });
 
-  test('accepts a track without frames', () => {
+  test('is the same file however many stretches it was tracked in', async () => {
+    const { frames, ...head } = valid();
+    const stretches = [[], frames.slice(0, 1), [], frames.slice(1), []];
+    const joined = trackFile(head, stretches.map(serializeFrames));
+    expect(await joined.text()).toBe(await written(valid()));
+  });
+
+  test('accepts a track without frames', async () => {
     const track = { ...valid(), frames: [] };
-    expect(parseTrack(serializeTrack(track))).toEqual(track);
+    expect(parseTrack(await written(track))).toEqual(track);
   });
 
-  test('accepts another blendshape order and count', () => {
+  test('accepts another blendshape order and count', async () => {
     const track = valid();
     track.blendshapes = ['jawOpen', 'browInnerUp'];
     track.frames = [{ t: 0, w: [0.5, 0], q: [0, 0, 0, 1], p: [0, 0, 0] }];
-    expect(parseTrack(serializeTrack(track))).toEqual(track);
+    expect(parseTrack(await written(track))).toEqual(track);
   });
 
-  test('accepts uneven frame times', () => {
+  test('accepts uneven frame times', async () => {
     const track = valid();
     track.frames = [0, 0.01, 0.5, 0.52].map((t) => ({ t, w: null }));
-    expect(parseTrack(serializeTrack(track)).frames.map((f) => f.t)).toEqual([0, 0.01, 0.5, 0.52]);
+    expect(parseTrack(await written(track)).frames.map((f) => f.t)).toEqual([0, 0.01, 0.5, 0.52]);
   });
 
   // Each case breaks one field and names the path the message must point at.

@@ -1,0 +1,153 @@
+/** Consecutive tracked frames, packed so that hours of them fit into memory. */
+export interface FrameBatch {
+  /** Seconds in the source video, rising. */
+  t: Float64Array;
+  /** 1 where a face was found. */
+  seen: Uint8Array;
+  /** Blendshape weights 0..255, all shapes of a frame together. */
+  weights: Uint8Array;
+  /** Yaw, pitch and roll in degrees. */
+  angles: Float32Array;
+  /** Outline points, x and y in 0..65535 of the picture. */
+  points: Uint16Array;
+}
+
+/** What is shown for one moment of the video. */
+export interface FaceView {
+  weights: Uint8Array;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  points: Uint16Array;
+}
+
+/** A stretch of the video in seconds. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** A frame stays on screen at most this long when the next one is missing. */
+const HOLD_SECONDS = 0.25;
+
+/** Columns and rows in which faces are counted to find their usual place. */
+const PLACES = 64;
+
+/** The middle one of all counted places, 0..1. A walk to the shelf does not change it. */
+function median(counts: Uint32Array): number {
+  const half = counts.reduce((sum, n) => sum + n, 0) / 2;
+  let sum = 0;
+  let place = -1;
+  while (sum < half) sum += counts[++place]!;
+  return (place + 0.5) / PLACES;
+}
+
+/** Index of the last value that is not above `x`, or -1. */
+function lastUpTo(count: number, valueAt: (i: number) => number, x: number): number {
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (valueAt(middle) <= x) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+/**
+ * The tracked face of one speaker while the studio is open. Several trackers work on different
+ * stretches of the video, so batches arrive in any order.
+ */
+export class LiveTrack {
+  frames = 0;
+  /** Where the face usually is, 0..1 of the picture. */
+  centre = { x: 0.5, y: 0.5 };
+
+  private readonly batches: FrameBatch[] = [];
+  private known: { tracked: Span[]; faceless: Span[] } | null = null;
+  private readonly columns = new Uint32Array(PLACES);
+  private readonly rows = new Uint32Array(PLACES);
+
+  append(batch: FrameBatch): void {
+    if (batch.t.length === 0) return;
+    this.batches.splice(this.batchAt(batch.t[0]!) + 1, 0, batch);
+    this.frames += batch.t.length;
+    this.known = null;
+    this.locate(batch);
+  }
+
+  /** Stretches that have been tracked. */
+  get tracked(): readonly Span[] {
+    return this.spans().tracked;
+  }
+
+  /** Stretches in which no face was found. */
+  get faceless(): readonly Span[] {
+    return this.spans().faceless;
+  }
+
+  /** The face at a moment: null without a face, undefined where nothing is tracked yet. */
+  at(time: number): FaceView | null | undefined {
+    const batch = this.batches[this.batchAt(time)];
+    if (!batch) return undefined;
+    const i = lastUpTo(batch.t.length, (n) => batch.t[n]!, time);
+    if (time - batch.t[i]! > HOLD_SECONDS) return undefined;
+    if (batch.seen[i] !== 1) return null;
+    const row = <T extends Uint8Array | Uint16Array>(all: T): T => {
+      const size = all.length / batch.t.length;
+      return all.subarray(i * size, (i + 1) * size) as T;
+    };
+    return {
+      weights: row(batch.weights),
+      yaw: batch.angles[3 * i]!,
+      pitch: batch.angles[3 * i + 1]!,
+      roll: batch.angles[3 * i + 2]!,
+      points: row(batch.points),
+    };
+  }
+
+  /** One frame per batch is enough. */
+  private locate({ t, seen, points }: FrameBatch): void {
+    const frame = seen.indexOf(1);
+    if (frame < 0) return;
+    const size = points.length / t.length;
+    let x = 0;
+    let y = 0;
+    for (let i = frame * size; i < (frame + 1) * size; i += 2) {
+      x += points[i]!;
+      y += points[i + 1]!;
+    }
+    const place = (sum: number) => Math.floor((sum / (size / 2) / 65536) * PLACES);
+    this.columns[place(x)]!++;
+    this.rows[place(y)]!++;
+    this.centre = { x: median(this.columns), y: median(this.rows) };
+  }
+
+  private batchAt(time: number): number {
+    return lastUpTo(this.batches.length, (i) => this.batches[i]!.t[0]!, time);
+  }
+
+  private spans(): { tracked: Span[]; faceless: Span[] } {
+    if (this.known) return this.known;
+    const tracked: Span[] = [];
+    const faceless: Span[] = [];
+    let last = -Infinity;
+    let open = false;
+    for (const { t, seen } of this.batches) {
+      for (let i = 0; i < t.length; i++) {
+        const now = t[i]!;
+        if (now - last > HOLD_SECONDS) {
+          tracked.push({ from: now, to: now });
+          open = false;
+        }
+        tracked.at(-1)!.to = now;
+        if (open) faceless.at(-1)!.to = now;
+        else if (seen[i] !== 1) faceless.push({ from: now, to: now });
+        open = seen[i] !== 1;
+        last = now;
+      }
+    }
+    this.known = { tracked, faceless };
+    return this.known;
+  }
+}

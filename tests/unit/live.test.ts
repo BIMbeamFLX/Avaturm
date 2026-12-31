@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { type FrameBatch, LiveTrack } from '../../src/track/live';
+
+/** Two shapes, one outline point. The weight names the frame. */
+function batch(first: number, faces: boolean[], fps = 25): FrameBatch {
+  return {
+    t: Float64Array.from(faces, (_, i) => (first + i) / fps),
+    seen: Uint8Array.from(faces, (f) => (f ? 1 : 0)),
+    weights: Uint8Array.from(faces.flatMap((_, i) => [first + i, 7])),
+    angles: Float32Array.from(faces.flatMap((_, i) => [first + i, 2, 3])),
+    points: Uint16Array.from(faces.flatMap((_, i) => [first + i, 9])),
+  };
+}
+
+describe('LiveTrack', () => {
+  // The second stretch arrives first, as it does with several trackers.
+  const track = new LiveTrack();
+  track.append(batch(100, [true, false]));
+  track.append(batch(0, Array(10).fill(true)));
+  track.append(batch(102, [false, true]));
+  track.append(batch(10, [true, true, false, false, false, true, true, false]));
+  track.append(batch(18, [false, true, true]));
+
+  it('finds the frame that is on screen at a moment', () => {
+    for (const n of [0, 1, 9, 10, 11, 15, 20, 100, 103]) {
+      for (const inside of [0, 0.02, 0.039]) {
+        const view = track.at(n / 25 + inside)!;
+        expect([...view.weights]).toEqual([n, 7]);
+        expect([...view.points]).toEqual([n, 9]);
+        expect([view.yaw, view.pitch, view.roll]).toEqual([n, 2, 3]);
+      }
+    }
+  });
+
+  it('tells "no face" from "not tracked yet"', () => {
+    expect(track.at(13 / 25)).toBeNull();
+    expect(track.at(18 / 25)).toBeNull();
+    expect(track.at(-0.1)).toBeUndefined();
+    expect(track.at(2)).toBeUndefined();
+    expect(track.at(30)).toBeUndefined();
+    expect(new LiveTrack().at(0)).toBeUndefined();
+  });
+
+  it('knows which stretches are tracked and where the face was missing', () => {
+    expect(track.frames).toBe(25);
+    expect(track.tracked).toEqual([
+      { from: 0, to: 20 / 25 },
+      { from: 100 / 25, to: 103 / 25 },
+    ]);
+    expect(track.faceless).toEqual([
+      { from: 12 / 25, to: 15 / 25 },
+      { from: 17 / 25, to: 19 / 25 },
+      { from: 101 / 25, to: 103 / 25 },
+    ]);
+  });
+
+  it('knows where the face usually is, not where it has been once', () => {
+    const moving = new LiveTrack();
+    expect(moving.centre).toEqual({ x: 0.5, y: 0.5 });
+    const at = (t: number, x: number, seen = 1): FrameBatch => ({
+      ...batch(t, [seen === 1]),
+      points: Uint16Array.of(x * 65535, 0.2 * 65535, x * 65535, 0.4 * 65535),
+    });
+    moving.append(at(0, 0.4));
+    moving.append(at(1, 0.1, 0));
+    moving.append(at(2, 0.95));
+    moving.append(at(3, 1));
+    moving.append(at(4, 0.42));
+    moving.append(at(5, 0.38));
+    expect(Math.abs(moving.centre.x - 0.42)).toBeLessThan(1 / 64);
+    expect(Math.abs(moving.centre.y - 0.3)).toBeLessThan(1 / 64);
+  });
+});

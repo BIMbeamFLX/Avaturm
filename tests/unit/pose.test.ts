@@ -26,7 +26,10 @@ const rotate = ([x, y, z, w]: Quat, v: number[]) => {
 
 describe('matrixToPose', () => {
   test('reads identity and translation', () => {
-    expect(matrixToPose(matrix('x', 0, 1, [1, 2, -50]))).toEqual({ q: [0, 0, 0, 1], p: [1, 2, -50] });
+    expect(matrixToPose(matrix('x', 0, 1, [1, 2, -50]))).toEqual({
+      q: [0, 0, 0, 1],
+      p: [1, 2, -50],
+    });
   });
 
   // 170 and beyond take the branches for a negative trace.
@@ -38,7 +41,11 @@ describe('matrixToPose', () => {
     const m = matrix(axis, deg, 1.7);
     const { q } = matrixToPose(m);
     expect(Math.hypot(...q)).toBeCloseTo(1, 9);
-    [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((v, col) => {
+    [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ].forEach((v, col) => {
       const expected = m.slice(col * 4, col * 4 + 3).map((x) => x / 1.7);
       rotate(q, v).forEach((x, i) => expect(x).toBeCloseTo(expected[i]!, 6));
     });

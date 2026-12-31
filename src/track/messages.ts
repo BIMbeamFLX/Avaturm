@@ -1,30 +1,26 @@
-import type { TrackFrame } from './format';
+import type { FrameBatch } from './live';
 
 export type Delegate = 'GPU' | 'CPU';
 
 export type ToWorker =
-  | { type: 'start'; file: File; modelUrl: string; delegate: Delegate }
-  /** The last preview is on screen, send the next one. */
-  | { type: 'previewed' };
-
-export interface Preview {
-  image: ImageBitmap;
-  frame: TrackFrame;
-  /** x, y pairs in 0..1 of the image, or null without a face. */
-  landmarks: Float32Array | null;
-}
+  /** Track the frames with from <= t < to. */
+  | { type: 'start'; file: File; from: number; to: number; modelUrl: string; delegate: Delegate }
+  /** Send the next picture. */
+  | { type: 'look' };
 
 export type FromWorker =
   | {
       type: 'info';
       width: number;
       height: number;
-      durationS: number;
       delegate: Delegate;
-      /** Landmark index pairs for the overlay lines. */
-      contours: Uint16Array;
+      /** Index pairs into the outline points: the lines to draw. */
+      lines: Uint16Array;
     }
-  | ({ type: 'preview' } & Preview)
-  | { type: 'progress'; frames: number; missed: number; t: number }
-  | { type: 'done'; json: Blob; frames: number; missed: number; elapsedS: number }
+  /** Every tracked frame, in order. */
+  | { type: 'frames'; batch: FrameBatch }
+  /** The picture of the last frame in the batches so far. */
+  | { type: 'picture'; image: ImageBitmap; t: number }
+  /** All frames, serialized for the track file. */
+  | { type: 'done'; lines: Blob }
   | { type: 'error'; message: string };
