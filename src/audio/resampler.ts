@@ -45,7 +45,9 @@ export class Resampler {
       const filter = Float32Array.from({ length: 2 * this.half }, (_, i) => {
         const x = i - this.half + 1 - phase / this.up;
         const window = bessel0(BETA * Math.sqrt(Math.max(0, 1 - (x / this.half) ** 2)));
-        return x === 0 ? window : (window * Math.sin(Math.PI * cutoff * x)) / (Math.PI * cutoff * x);
+        return x === 0
+          ? window
+          : (window * Math.sin(Math.PI * cutoff * x)) / (Math.PI * cutoff * x);
       });
       const sum = filter.reduce((a, b) => a + b, 0);
       return filter.map((v) => v / sum);

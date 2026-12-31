@@ -64,15 +64,18 @@ describe('settings', () => {
   });
 
   it('keeps presets inside the limits', () => {
-    for (const name of PRESET_NAMES) expect(clampVoice(VOICE_PRESETS[name])).toEqual(VOICE_PRESETS[name]);
+    for (const name of PRESET_NAMES)
+      expect(clampVoice(VOICE_PRESETS[name])).toEqual(VOICE_PRESETS[name]);
   });
 
   it('clamps numbers and ignores everything else', () => {
-    expect(clampVoice({ pitch: 99, formant: -99, room: NaN, radio: '1', level: Infinity })).toEqual({
-      ...NATURAL,
-      pitch: 12,
-      formant: -12,
-    });
+    expect(clampVoice({ pitch: 99, formant: -99, room: NaN, radio: '1', level: Infinity })).toEqual(
+      {
+        ...NATURAL,
+        pitch: 12,
+        formant: -12,
+      },
+    );
     for (const key of VOICE_KEYS) expect(VOICE_LIMITS[key].min).toBeLessThanOrEqual(NATURAL[key]);
   });
 });
@@ -110,9 +113,13 @@ describe('Robot', () => {
     const x = vowel(170, 48000);
     const y = speak(x);
     // The tone and its overtones, not the original ones.
-    expect(db(toneLevel(y, 660, 12000, 44000) / toneLevel(y, 680, 12000, 44000))).toBeGreaterThan(20);
+    expect(db(toneLevel(y, 660, 12000, 44000) / toneLevel(y, 680, 12000, 44000))).toBeGreaterThan(
+      20,
+    );
     // Loud near the resonance at 700 Hz, quiet between the resonances.
-    expect(db(toneLevel(y, 660, 12000, 44000) / toneLevel(y, 1980, 12000, 44000))).toBeGreaterThan(12);
+    expect(db(toneLevel(y, 660, 12000, 44000) / toneLevel(y, 1980, 12000, 44000))).toBeGreaterThan(
+      12,
+    );
     expect(Math.abs(db(rms(y, 12000, 44000) / rms(x, 12000, 44000)))).toBeLessThan(2);
   });
 
@@ -135,7 +142,8 @@ describe('Radio', () => {
   const level = (hz: number, amount: number) => {
     const radio = new Radio(SAMPLE_RATE);
     const y = sine(hz, 48000, 0.05);
-    for (let i = 0; i + BLOCK <= y.length; i += BLOCK) radio.process(y.subarray(i, i + BLOCK), amount, amount);
+    for (let i = 0; i + BLOCK <= y.length; i += BLOCK)
+      radio.process(y.subarray(i, i + BLOCK), amount, amount);
     return db(toneLevel(y, hz, 24000, 48000) / 0.05);
   };
 
@@ -155,7 +163,8 @@ describe('Radio', () => {
   it('stays inside full scale even when shouted at', () => {
     const y = noise(48000, 1);
     const radio = new Radio(SAMPLE_RATE);
-    for (let i = 0; i + BLOCK <= y.length; i += BLOCK) radio.process(y.subarray(i, i + BLOCK), 1, 1);
+    for (let i = 0; i + BLOCK <= y.length; i += BLOCK)
+      radio.process(y.subarray(i, i + BLOCK), 1, 1);
     expect(peak(y)).toBeLessThan(1);
   });
 });

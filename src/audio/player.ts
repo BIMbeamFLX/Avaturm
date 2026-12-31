@@ -2,6 +2,7 @@ import { SAMPLE_RATE } from './format';
 import type { OpenFiles, Status, ToWorklet } from './messages';
 import type { ChannelSettings } from './mixer';
 import workletUrl from './mixer-worklet.ts?worker&url';
+import { SpeakerClock } from './speaker-clock';
 
 /** Plays all speakers together. Its clock is the sound itself; pictures follow `time`. */
 export class Player {
@@ -11,6 +12,7 @@ export class Player {
   private readonly feeder = new Worker(new URL('./feed-worker.ts', import.meta.url), {
     type: 'module',
   });
+  private readonly clock: SpeakerClock;
   private readonly volume: GainNode;
   private readonly port: MessagePort;
   private status: Status = {
@@ -27,6 +29,7 @@ export class Player {
     private readonly context: AudioContext,
     node: AudioWorkletNode,
   ) {
+    this.clock = new SpeakerClock(context);
     this.volume = new GainNode(context);
     node.connect(this.volume).connect(context.destination);
     this.port = node.port;
@@ -56,6 +59,9 @@ export class Player {
     const job: OpenFiles = { files, port: port1 };
     this.feeder.postMessage(job, [port1]);
     await ready;
+    // Hold the time until the next seek: the mixer now starts afresh.
+    this.target = this.time;
+    this.epoch++;
     this.send({ type: 'open', speakers: files.length, feed: port2 }, [port2]);
   }
 
@@ -91,9 +97,8 @@ export class Player {
   /** Timeline position in seconds that leaves the loudspeaker right now. */
   get time(): number {
     const { status } = this;
+    const heard = this.clock.read();
     if (status.epoch !== this.epoch) return this.target;
-    const { contextTime = 0, performanceTime = 0 } = this.context.getOutputTimestamp();
-    const heard = contextTime + (performance.now() - performanceTime) / 1000;
     let since = heard - status.at / SAMPLE_RATE;
     if (status.state !== 'playing') since = Math.min(0, since);
     return Math.max(this.target, status.position / SAMPLE_RATE + since);

@@ -2,13 +2,7 @@ import { BLOCK, SAMPLE_RATE } from '../audio/format';
 import { Radio } from './radio';
 import { Robot } from './robot';
 import { Room } from './room';
-import {
-  NATURAL,
-  VOICE_KEYS,
-  VOICE_LIMITS,
-  type VoiceKey,
-  type VoiceSettings,
-} from './settings';
+import { NATURAL, VOICE_KEYS, VOICE_LIMITS, type VoiceKey, type VoiceSettings } from './settings';
 
 /** Changes pitch and formants of one voice. One fixed latency, whatever the settings. */
 export interface PitchEngine {
@@ -132,11 +126,7 @@ export class VoiceChain {
     const settled = now.robot === 0 && now.radio === 0 && now.room === 0 && this.shifted === 0;
     const changedBefore = this.changed;
     // Fade back to the recording only once every effect has faded out.
-    this.changed = toward(
-      this.changed,
-      this.wantsChange() || !settled ? 1 : 0,
-      FADE_PER_BLOCK,
-    );
+    this.changed = toward(this.changed, this.wantsChange() || !settled ? 1 : 0, FADE_PER_BLOCK);
 
     this.shift(mono);
     // The delays inside keep running while the voice is natural, so switching never clicks.

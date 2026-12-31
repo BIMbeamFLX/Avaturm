@@ -30,8 +30,7 @@ export interface OpenFiles {
 
 /** Audio worklet to feeder. `at` holds the next frame needed, per file. */
 export type ToFeeder =
-  | { type: 'start'; epoch: number; at: number[] }
-  | { type: 'progress'; at: number[] };
+  { type: 'start'; epoch: number; at: number[] } | { type: 'progress'; at: number[] };
 
 /** Feeder to audio worklet. Without a chunk, the file has ended. */
 export interface Feed {

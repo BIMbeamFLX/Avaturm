@@ -12,7 +12,7 @@ export function noise(frames: number, level = 0.5, seed = 1): Float32Array {
   let s = seed;
   return Float32Array.from({ length: frames }, () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return level * ((s / 2 ** 31) - 1);
+    return level * (s / 2 ** 31 - 1);
   });
 }
 

@@ -1,7 +1,6 @@
 import { decodeAudio, openAudio } from './decode';
-import { SAMPLE_RATE } from './format';
+import { PEAKS_PER_SECOND, SAMPLE_RATE } from './format';
 
-export const PEAKS_PER_SECOND = 100;
 const FRAMES_PER_PEAK = SAMPLE_RATE / PEAKS_PER_SECOND;
 /** Peaks per message: the drawing grows in steps of five seconds. */
 const PER_MESSAGE = 5 * PEAKS_PER_SECOND;
@@ -29,7 +28,9 @@ self.onmessage = async ({ data: file }: MessageEvent<Blob>) => {
       for (let i = 0; i < left.length; i++) {
         const index = Math.floor((start + i) / FRAMES_PER_PEAK);
         while (index >= at + PER_MESSAGE) send(false);
-        const level = Math.round(255 * Math.min(1, Math.max(Math.abs(left[i]!), Math.abs(right[i]!))));
+        const level = Math.round(
+          255 * Math.min(1, Math.max(Math.abs(left[i]!), Math.abs(right[i]!))),
+        );
         if (index >= at && level > peaks[index - at]!) peaks[index - at] = level;
       }
     }
