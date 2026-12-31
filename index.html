@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Avaturm</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body data-state="idle">
+    <header>
+      <h1>Avaturm</h1>
+      <p>Nothing leaves this computer.</p>
+    </header>
+    <main>
+      <section class="stage" aria-label="Video">
+        <canvas id="view" width="960" height="540"></canvas>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="video/*,.mkv,.mov" />
+          <strong>Choose a video</strong>
+          <span>or drop it here. One file per speaker.</span>
+        </label>
+        <progress id="progress" max="1" value="0" aria-label="Tracking progress"></progress>
+        <div class="bar">
+          <p id="status" role="status">No video loaded.</p>
+          <button id="cancel" type="button">Cancel</button>
+          <button id="again" type="button">Choose another video</button>
+          <a id="save" class="button" download>Save track</a>
+        </div>
+      </section>
+      <section class="values" aria-label="Live values">
+        <dl class="pose">
+          <div><dt>Yaw</dt><dd id="yaw">–</dd></div>
+          <div><dt>Pitch</dt><dd id="pitch">–</dd></div>
+          <div><dt>Roll</dt><dd id="roll">–</dd></div>
+        </dl>
+        <div id="shapes"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+import { defineConfig, type Plugin } from 'vite';
+
+/** Only our own origin. The browser itself blocks anything else. */
+const csp = (dev: boolean) =>
+  [
+    "default-src 'none'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self'",
+    `connect-src 'self'${dev ? ' ws:' : ''}`,
+    "img-src 'self' blob: data:",
+    `style-src 'self'${dev ? " 'unsafe-inline'" : ''}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+
+/** Any static host serves the page with the policy, even without header support. */
+const cspMeta: Plugin = {
+  name: 'avaturm-csp-meta',
+  apply: 'build',
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: csp(false) },
+      injectTo: 'head-prepend',
+    },
+  ],
+};
+
+export default defineConfig({
+  base: './',
+  plugins: [cspMeta],
+  worker: { format: 'es' },
+  build: { target: 'es2023', assetsInlineLimit: 0 },
+  // The meta tag does not reach workers; the header does.
+  server: { headers: { 'Content-Security-Policy': csp(true) } },
+  preview: { headers: { 'Content-Security-Policy': csp(false) } },
+  test: { include: ['tests/unit/**/*.test.ts'] },
+} as Parameters<typeof defineConfig>[0]);
