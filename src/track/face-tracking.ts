@@ -10,6 +10,9 @@ import { MODEL_SHA256, TRACKER_VERSION } from './version';
  */
 const STRETCH_SECONDS = 60;
 
+/** How often one stretch is tried. A crash of the graphics driver takes tracker and decoder along. */
+const ATTEMPTS = 3;
+
 /**
  * The CPU is the default: integrated graphics, which browsers prefer on laptops, take three times
  * as long, and they cannot be shared by several trackers. `?delegate=GPU` is worth a try on others.
@@ -68,17 +71,30 @@ export class FaceTracking {
   /** Track the next stretch. Resolves when that has ended, well or badly. */
   trackNext(): Promise<void> {
     const index = this.started++;
-    const stretch = this.stretches[index];
-    if (!stretch) return Promise.resolve();
+    if (index >= this.stretches.length) return Promise.resolve();
     const { promise, resolve } = Promise.withResolvers<void>();
+    this.step = 'running';
+    this.hire(index, resolve);
+    this.onchange();
+    return promise;
+  }
+
+  stop(): void {
+    for (const end of [...this.endings]) end();
+  }
+
+  /** Put a worker on one stretch. */
+  private hire(index: number, resolve: () => void, attempt = 1): void {
+    const stretch = this.stretches[index]!;
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     this.workers.set(index, worker);
-    this.step = 'running';
-
-    const end = () => {
+    const dismiss = () => {
       worker.terminate();
       this.workers.delete(index);
       this.endings.delete(end);
+    };
+    const end = () => {
+      dismiss();
       resolve();
     };
     this.endings.add(end);
@@ -105,18 +121,17 @@ export class FaceTracking {
           this.finish();
           break;
         case 'error':
-          this.fail(data.message);
+          this.track.forget(stretch);
+          if (attempt === ATTEMPTS) this.fail(data.message);
+          else {
+            dismiss();
+            this.hire(index, resolve, attempt + 1);
+          }
       }
       this.onchange();
     };
     const job: ToWorker = { type: 'start', file: this.file, ...stretch, modelUrl, delegate };
     worker.postMessage(job);
-    this.onchange();
-    return promise;
-  }
-
-  stop(): void {
-    for (const end of [...this.endings]) end();
   }
 
   /** Ask the tracker with the earliest stretch for its next picture. */

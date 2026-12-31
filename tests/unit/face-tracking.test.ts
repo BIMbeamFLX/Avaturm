@@ -25,20 +25,24 @@ class FakeWorker {
   say(data: FromWorker) {
     this.onmessage?.({ data });
   }
-  /** Track two frames at the start of the stretch. */
-  work() {
-    const times = [this.job.from, this.job.from + 0.04];
+  /** Track some frames at the start of the stretch. */
+  begin(times: number[]) {
     this.say({ type: 'info', width: 4, height: 3, delegate: 'CPU', lines: new Uint16Array() });
     this.say({
       type: 'frames',
       batch: {
         t: Float64Array.from(times),
-        seen: new Uint8Array(2),
-        weights: new Uint8Array(2),
-        angles: new Float32Array(6),
-        points: new Uint16Array(4),
+        seen: new Uint8Array(times.length),
+        weights: new Uint8Array(times.length),
+        angles: new Float32Array(3 * times.length),
+        points: new Uint16Array(2 * times.length),
       },
     });
+  }
+  /** Track two frames, and that is all. */
+  work() {
+    const times = [this.job.from, this.job.from + 0.04];
+    this.begin(times);
     const lines = serializeFrames(times.map((t) => ({ t, w: null })));
     this.say({ type: 'done', lines: new Blob([lines]) });
   }
@@ -85,14 +89,37 @@ describe('FaceTracking', () => {
     expect(FakeWorker.all.every((w) => w.terminated)).toBe(true);
   });
 
-  it('stops everything when one stretch fails', async () => {
+  it('stops everything when one stretch has failed three times', async () => {
     const tracking = new FaceTracking(file, 600);
     const ends = [tracking.trackNext(), tracking.trackNext()];
-    FakeWorker.all[1]!.say({ type: 'error', message: 'Broken file.' });
+    for (const i of [1, 2, 3]) {
+      expect(tracking.step).toBe('running');
+      FakeWorker.all[i]!.say({ type: 'error', message: 'Broken file.' });
+    }
     await Promise.all(ends);
+    expect(FakeWorker.all).toHaveLength(4);
     expect([tracking.step, tracking.reason]).toEqual(['failed', 'Broken file.']);
     expect(FakeWorker.all.every((w) => w.terminated)).toBe(true);
     expect(tracking.begun).toBe(Infinity);
+  });
+
+  it('starts a stretch again when its worker has failed', async () => {
+    const tracking = new FaceTracking(file, 90);
+    const ends = [tracking.trackNext(), tracking.trackNext()];
+    const [first, second] = FakeWorker.all;
+    first!.work();
+    second!.begin([60, 60.04, 60.08]);
+    second!.say({ type: 'error', message: 'The browser lost its graphics driver.' });
+    expect(tracking.track.frames).toBe(2);
+    expect(second!.terminated).toBe(true);
+    expect(tracking.step).toBe('running');
+    const again = FakeWorker.all[2]!;
+    expect(again.job).toEqual(second!.job);
+    again.work();
+    await Promise.all(ends);
+    expect(tracking.step).toBe('done');
+    const track = parseTrack(await tracking.result!.text());
+    expect(track.frames.map((f) => f.t)).toEqual([0, 0.04, 60, 60.04]);
   });
 
   it('frees whoever waits when it is stopped', async () => {

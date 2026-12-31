@@ -8,24 +8,33 @@ import type { Delegate } from './messages';
 
 const round = (x: number, digits: number) => Number(x.toFixed(digits));
 
+export interface Tracker {
+  landmarker: FaceLandmarker;
+  delegate: Delegate;
+  /**
+   * Pictures reach the tracker through WebGL, on the CPU too. When the browser drops the graphics
+   * context, the tracker does not complain: it goes on with the last picture for ever.
+   */
+  isBlind: () => boolean;
+}
+
 /** Load the face tracker, on the GPU if possible, else on the CPU. All files are local. */
-export async function createTracker(
-  modelUrl: string,
-  preferred: Delegate,
-): Promise<{ landmarker: FaceLandmarker; delegate: Delegate }> {
-  const create = async (delegate: Delegate) => ({
-    delegate,
-    landmarker: await FaceLandmarker.createFromOptions(
+export async function createTracker(modelUrl: string, preferred: Delegate): Promise<Tracker> {
+  const create = async (delegate: Delegate): Promise<Tracker> => {
+    const canvas = new OffscreenCanvas(1, 1);
+    const landmarker = await FaceLandmarker.createFromOptions(
       { wasmLoaderPath, wasmBinaryPath },
       {
+        canvas,
         baseOptions: { modelAssetPath: modelUrl, delegate },
         runningMode: 'VIDEO',
         numFaces: 1,
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: true,
       },
-    ),
-  });
+    );
+    return { landmarker, delegate, isBlind: () => !!canvas.getContext('webgl2')?.isContextLost() };
+  };
   if (preferred === 'CPU') return create('CPU');
   try {
     return await create('GPU');

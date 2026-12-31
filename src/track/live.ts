@@ -63,7 +63,7 @@ export class LiveTrack {
   /** Where the face usually is, 0..1 of the picture. */
   centre = { x: 0.5, y: 0.5 };
 
-  private readonly batches: FrameBatch[] = [];
+  private batches: FrameBatch[] = [];
   private known: { tracked: Span[]; faceless: Span[] } | null = null;
   private readonly columns = new Uint32Array(PLACES);
   private readonly rows = new Uint32Array(PLACES);
@@ -74,6 +74,13 @@ export class LiveTrack {
     this.frames += batch.t.length;
     this.known = null;
     this.locate(batch);
+  }
+
+  /** Drop everything in a stretch, because it has to be tracked again. */
+  forget({ from, to }: Span): void {
+    this.batches = this.batches.filter(({ t }) => t[0]! < from || t[0]! >= to);
+    this.frames = this.batches.reduce((sum, { t }) => sum + t.length, 0);
+    this.known = null;
   }
 
   /** Stretches that have been tracked. */

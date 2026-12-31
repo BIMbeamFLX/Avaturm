@@ -47,7 +47,7 @@ async function run(job: ToWorker & { type: 'start' }) {
   if (!video) throw new Error('This file has no video track.');
   const width = await video.getDisplayWidth();
   const height = await video.getDisplayHeight();
-  const { landmarker, delegate } = await createTracker(job.modelUrl, job.delegate);
+  const { landmarker, delegate, isBlind } = await createTracker(job.modelUrl, job.delegate);
   scope.postMessage({
     type: 'info',
     width,
@@ -86,6 +86,7 @@ async function run(job: ToWorker & { type: 'start' }) {
     sample.close();
 
     const result = landmarker.detectForVideo(canvas, t * 1000);
+    if (isBlind()) throw new Error('The browser lost its graphics driver.');
     if (t < from) continue;
     frames.push(resultToFrame(t, result));
     outlines.push(result.faceLandmarks[0]);

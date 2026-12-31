@@ -54,6 +54,18 @@ describe('LiveTrack', () => {
     ]);
   });
 
+  it('forgets a stretch that is tracked again', () => {
+    const again = new LiveTrack();
+    for (const first of [0, 10, 20]) again.append(batch(first, Array(10).fill(true)));
+    again.forget({ from: 10 / 25, to: 20 / 25 });
+    expect(again.frames).toBe(20);
+    expect(again.at(19 / 25)).toBeUndefined();
+    expect(again.at(20 / 25)).toBeDefined();
+    again.append(batch(10, Array(10).fill(false)));
+    expect(again.tracked).toEqual([{ from: 0, to: 29 / 25 }]);
+    expect(again.at(19 / 25)).toBeNull();
+  });
+
   it('knows where the face usually is, not where it has been once', () => {
     const moving = new LiveTrack();
     expect(moving.centre).toEqual({ x: 0.5, y: 0.5 });
