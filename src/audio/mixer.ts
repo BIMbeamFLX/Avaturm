@@ -11,8 +11,6 @@ const FADE_PER_BLOCK = BLOCK / (0.01 * SAMPLE_RATE);
 export interface ChannelSettings {
   voice: VoiceSettings;
   audible: boolean;
-  /** Timeline frame at which the file starts. */
-  offset: number;
 }
 
 class Channel {
@@ -61,29 +59,40 @@ export class Mixer {
     return this.channel(index).queue;
   }
 
-  set(index: number, { voice, audible, offset }: ChannelSettings): void {
+  set(index: number, { voice, audible }: ChannelSettings): void {
     const channel = this.channel(index);
     channel.chain.set(voice);
     channel.audible = audible;
-    channel.offset = offset;
   }
 
-  /** First frame of a file that is needed to play from a timeline position. */
-  firstFrameNeeded(index: number, position: number): number {
-    const from = position + this.latency - this.warmupBlocks * BLOCK;
-    return Math.max(0, from - this.channel(index).offset);
-  }
-
-  /** Jump. The queues must be restarted and filled from firstFrameNeeded() on. */
-  seek(position: number): void {
+  /**
+   * Jump to a position. Every file starts at its own offset on the timeline. Returns, per file,
+   * the first frame that must now be pushed into its queue.
+   */
+  seek(position: number, offsets: readonly number[] = []): number[] {
     this.position = position;
     this.feed = position + this.latency - this.warmupBlocks * BLOCK;
     this.limiter.reset();
-    for (const channel of this.channels) {
+    return this.channels.map((channel, i) => {
+      channel.offset = offsets[i] ?? 0;
       channel.chain.reset();
       channel.gain = channel.audible ? 1 : 0;
       channel.peak = 0;
-    }
+      const from = Math.max(0, this.feed - channel.offset);
+      channel.queue.restart(from);
+      return from;
+    });
+  }
+
+  /** Per file, the next frame that will be read. */
+  nextFrames(): number[] {
+    return this.channels.map((channel) => this.feed - channel.offset);
+  }
+
+  /** Index of a file that lacks sound for the next block, or -1. */
+  hungry(): number {
+    const end = this.feed + BLOCK;
+    return this.channels.findIndex((c) => !c.queue.has(end - c.offset));
   }
 
   /**
@@ -94,11 +103,10 @@ export class Mixer {
     for (let i = 0; i < WARMUP_BLOCKS_PER_CALL; i++) {
       left.fill(0);
       right.fill(0);
-      const end = this.feed + BLOCK;
-      if (!this.channels.every((c) => c.queue.has(end - c.offset))) return false;
+      if (this.hungry() >= 0) return false;
       this.mix(left, right);
-      this.feed = end;
-      if (end - this.latency > this.position) {
+      this.feed += BLOCK;
+      if (this.feed - this.latency > this.position) {
         this.position += BLOCK;
         return true;
       }

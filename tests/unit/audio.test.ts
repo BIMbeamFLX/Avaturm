@@ -159,16 +159,13 @@ describe('PcmQueue', () => {
 });
 
 describe('Mixer', () => {
-  const silent = { voice: { ...NATURAL }, audible: true, offset: 0 };
+  const natural = { voice: { ...NATURAL }, audible: true };
 
-  function mixer(files: Float32Array[], settings: Partial<typeof silent>[] = [], from = 0) {
+  function mixer(files: Float32Array[], offsets: number[] = [], from = 0) {
     const m = new Mixer(files.map(() => new VoiceChain(delayEngine(777))));
-    files.forEach((_, i) => m.set(i, { ...silent, ...settings[i] }));
-    m.seek(from);
-    files.forEach((file, i) => {
-      const start = m.firstFrameNeeded(i, from);
-      m.queue(i).restart(start);
-      m.queue(i).push(start, file.slice(start), file.slice(start));
+    m.seek(from, offsets).forEach((start, i) => {
+      const rest = files[i]!.slice(start);
+      m.queue(i).push(start, rest, rest);
       m.queue(i).finish();
     });
     return m;
@@ -195,7 +192,7 @@ describe('Mixer', () => {
       x[at] = 0.25;
       return x;
     };
-    const m = mixer([click(5000), click(1000), click(9000)], [{}, { offset: 3500 }, { offset: -2000 }]);
+    const m = mixer([click(5000), click(1000), click(9000)], [0, 3500, -2000]);
     const y = play(m, 12800);
     const hits = [...y.entries()].filter(([, v]) => v !== 0);
     expect(hits).toEqual([
@@ -207,10 +204,10 @@ describe('Mixer', () => {
 
   it('sounds the same after a jump as when played through', () => {
     const files = [noise(60000, 0.3), noise(60000, 0.3, 5)];
-    const settings = [{ offset: 1234 }, { offset: -321 }];
-    const whole = play(mixer(files, settings), 50000);
+    const offsets = [1234, -321];
+    const whole = play(mixer(files, offsets), 50000);
     for (const from of [128, 5000, 33333]) {
-      const part = play(mixer(files, settings, from), 10000);
+      const part = play(mixer(files, offsets, from), 10000);
       expect(part).toEqual(whole.slice(from, from + 10000));
     }
   });
@@ -222,6 +219,7 @@ describe('Mixer', () => {
     const left = new Float32Array(BLOCK).fill(9);
     const right = new Float32Array(BLOCK).fill(9);
     for (let i = 0; i < 50; i++) expect(m.process(left, right)).toBe(false);
+    expect(m.hungry()).toBe(1);
     expect(m.position).toBe(0);
     expect(peak(left)).toBe(0);
     late.push(0, noise(20000, 0.5, 3), noise(20000, 0.5, 3));
@@ -232,7 +230,7 @@ describe('Mixer', () => {
     const m = mixer([sine(200, 48000)]);
     play(m, 9600);
     m.takePeaks();
-    m.set(0, { ...silent, audible: false });
+    m.set(0, { ...natural, audible: false });
     const y = play(m, 9600);
     expect(peak(y.slice(1200))).toBe(0);
     let jump = 0;
