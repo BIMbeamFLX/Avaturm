@@ -1,0 +1,32 @@
+# Face footage, tracking data and exports never go into git
+input/
+tracks/
+output/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+
+# Node / build
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# Blender (avatar authoring)
+*.blend1
+*.blend2
+*.blend@
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Tests
+test-results/
+playwright-report/
