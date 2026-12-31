@@ -127,7 +127,11 @@ on('zoom-out', () => timeline.zoom(1 / 0.6));
 on('zoom-fit', () => timeline.view.show(0, session.duration));
 on('add', () => files.click());
 on('save', () => session.saveTracks());
-on('export', () => (session.exporting === null ? session.exportAudio() : session.cancelExport()));
+exporting.addEventListener('click', (e) => {
+  // The second click of a double click must not cancel what the first one has started.
+  if (e.detail > 1) return;
+  void (session.exporting === null ? session.exportAudio() : session.cancelExport());
+});
 byId('lines').addEventListener('change', () => session.onchange());
 
 const KEYS: Record<string, () => unknown> = {

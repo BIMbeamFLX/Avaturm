@@ -18,11 +18,14 @@ export async function playhead(page: Page): Promise<number> {
   return Number(await page.locator('#score').getAttribute('aria-valuenow'));
 }
 
-/** Start an export in a browser that has no dialog for the place, and take what it downloads. */
+/**
+ * Start an export in a browser that has no dialog for the place, and take what it downloads.
+ * With a double click, as some people do. That must not cancel it at once.
+ */
 export async function exportAudio(page: Page): Promise<Download> {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('#export').click(),
+    page.locator('#export').dblclick(),
   ]);
   return download;
 }

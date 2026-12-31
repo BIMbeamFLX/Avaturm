@@ -223,6 +223,7 @@ export class Session {
 
   /** Must start with a click, or the browser refuses to ask where to save. */
   async exportAudio(): Promise<void> {
+    if (this.abort) return;
     const heard = this.speakers.filter((s) => s.hasSound && this.isHeard(s));
     if (heard.length === 0) {
       this.onmessage('Nobody can be heard. Unmute a speaker first.');
@@ -248,6 +249,7 @@ export class Session {
         this.onmessage(`The export failed. ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
+      this.abort = null;
       this.exporting = null;
       this.onchange();
     }
