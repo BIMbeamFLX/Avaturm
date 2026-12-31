@@ -40,7 +40,8 @@ test.describe('without the policy as a safety net', () => {
     await openStudio(page, [anna]);
     await page.getByRole('radio', { name: 'Cathedral' }).click();
     await page.locator('#play').click();
-    await expect.poll(() => playhead(page)).toBeGreaterThan(1);
+    // The first sound of a cold browser can take a while.
+    await expect.poll(() => playhead(page), { timeout: 20_000 }).toBeGreaterThan(1);
     await exportAudio(page);
     await waitUntilTracked(page);
     await page.locator('#save').click();
