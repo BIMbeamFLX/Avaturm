@@ -61,15 +61,17 @@ export class Session {
 
   /** Share 0..1 of all videos that has been tracked, or null when no tracker works. */
   get tracked(): number | null {
-    const working = this.speakers.some((s) => ['waiting', 'running'].includes(s.tracking.step));
-    if (!working) return null;
-    const sum = (of: (s: Speaker) => number) => this.speakers.reduce((n, s) => n + of(s), 0);
+    const good = this.speakers.filter((s) => s.tracking.step !== 'failed');
+    if (good.every((s) => s.tracking.step === 'done')) return null;
+    const sum = (of: (s: Speaker) => number) => good.reduce((n, s) => n + of(s), 0);
     return sum((s) => s.duration * s.tracking.progress) / sum((s) => s.duration);
   }
 
   /** There is work that would be lost with the page. */
   get unsaved(): boolean {
-    return this.speakers.some((s) => !s.tracking.saved && s.tracking.track.frames > 0);
+    return this.speakers.some(
+      ({ tracking }) => !tracking.saved && ['running', 'done'].includes(tracking.step),
+    );
   }
 
   isHeard(speaker: Speaker): boolean {
