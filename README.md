@@ -219,7 +219,7 @@ the usual video, sound and track files wherever they lie.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     webcam([Webcam]) --> tracker
     videos([Videos]) --> tracker[Face tracker]
     videos --> voice[Voice changer and mixer]
