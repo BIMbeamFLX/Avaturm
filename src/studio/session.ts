@@ -15,12 +15,17 @@ const MAX_TRACKERS = Math.min(6, Math.max(1, Math.floor(navigator.hardwareConcur
 /** No recording starts later than a day into the episode. */
 const LATEST_START = 86_400;
 
+const listed = (speakers: readonly Speaker[]) =>
+  new Intl.ListFormat('en').format(speakers.map((s) => s.name));
+
 /** Everything that is on the desk: the speakers, the playhead and what is running. */
 export class Session {
   title = '';
   readonly speakers: Speaker[] = [];
   selected: Speaker | null = null;
   playing = false;
+  /** Name of the file that is being opened. One without an index is read to its end for that. */
+  opening: string | null = null;
   /** Share 0..1 of a running export. */
   exporting: number | null = null;
   /** The speaker whose original is heard while a button is held. */
@@ -75,8 +80,9 @@ export class Session {
     return this.abort !== null || this.speakers.some((s) => this.isUnsaved(s));
   }
 
-  isUnsaved({ tracking }: Speaker): boolean {
-    return !tracking.saved && (tracking.step === 'running' || tracking.step === 'done');
+  /** There is work on this speaker that would be lost with them. */
+  isUnsaved({ tracking: { saved, step }, edited }: Speaker): boolean {
+    return edited || (!saved && (step === 'running' || step === 'done'));
   }
 
   isHeard(speaker: Speaker): boolean {
@@ -102,19 +108,28 @@ export class Session {
   private async open(files: readonly File[]): Promise<void> {
     const names = namesOf(files.map((file) => file.name));
     for (const [i, file] of files.entries()) {
+      const { name, size, lastModified } = file;
+      const isThis = ({ file: f }: Speaker) =>
+        f.name === name && f.size === size && f.lastModified === lastModified;
+      if (this.speakers.some(isThis)) {
+        this.onmessage(`${name} is on the table already.`);
+        continue;
+      }
       if (this.speakers.length >= MAX_SPEAKERS) {
         const more = files.length - i - 1;
-        const who = more > 0 ? `${file.name} and ${more} more were` : `${file.name} was`;
+        const who = more > 0 ? `${name} and ${more} more were` : `${name} was`;
         this.onmessage(`The studio has ${MAX_SPEAKERS} seats. ${who} not added.`);
         break;
       }
       const taken = new Set(this.speakers.map((s) => s.colour));
       const colour = [0, 1, 2, 3].find((c) => !taken.has(c)) ?? 0;
+      this.opening = name;
+      this.onchange();
       try {
         const speaker = await Speaker.open(file, names[i]!, this.nextId++, colour);
         speaker.ontracking = () => this.onprogress();
         speaker.tracking.onfail = (reason) =>
-          this.onmessage(`The face in ${file.name} was not tracked. ${reason}`);
+          this.onmessage(`The face in ${name} was not tracked. ${reason}`);
         speaker.onsound = () => {
           // Comes many times per second, but finding out who speaks takes a while.
           this.relisten ??= setTimeout(() => {
@@ -127,12 +142,13 @@ export class Session {
         this.speakers.push(speaker);
         this.talk = null;
         this.selected ??= speaker;
-        if (!speaker.hasSound) this.onmessage(`${file.name} has no sound this browser can play.`);
+        if (!speaker.hasSound) this.onmessage(`${name} has no sound this browser can play.`);
       } catch (e) {
         this.onmessage(e instanceof Error ? e.message : String(e));
       }
-      this.onchange();
     }
+    this.opening = null;
+    this.onchange();
     void this.reload();
     this.hireTrackers();
   }
@@ -162,7 +178,10 @@ export class Session {
 
   setVoice(speaker: Speaker, voice: Partial<VoiceSettings>): void {
     speaker.voice = { ...speaker.voice, ...voice };
+    speaker.edited = true;
     this.updateChannels();
+    // What lies ready for Play still has the old voice.
+    if (!this.playing) this.seekSound(this.time);
   }
 
   setMuted(speaker: Speaker, on: boolean): void {
@@ -178,6 +197,7 @@ export class Session {
   setOffset(speaker: Speaker, seconds: number): void {
     const { time } = this;
     speaker.offset = Math.min(LATEST_START, Math.max(0, seconds));
+    speaker.edited = true;
     this.talk = null;
     this.seek(time);
     this.onchange();
@@ -222,21 +242,33 @@ export class Session {
   }
 
   saveTracks(): void {
-    for (const { tracking, file } of this.speakers) {
-      if (!tracking.result) continue;
-      download(tracking.result, fileName(file.name.replace(/\.[^.]+$/, ''), '.track.json'));
+    const tracked = this.speakers.filter((s) => s.tracking.result);
+    for (const { tracking, file } of tracked) {
+      download(tracking.result!, fileName(file.name.replace(/\.[^.]+$/, ''), '.track.json'));
       tracking.saved = true;
+    }
+    if (tracked.length > 1) {
+      const files = `${tracked.length} face tracks go to your downloads.`;
+      this.onmessage(`${files} If the browser asks, allow several files.`);
     }
   }
 
   /** Must start with a click, or the browser refuses to ask where to save. */
   async exportAudio(): Promise<void> {
     if (this.abort) return;
-    const heard = this.speakers.filter((s) => s.hasSound && this.isHeard(s));
+    const voices = this.speakers.filter((s) => s.hasSound);
+    const heard = voices.filter((s) => this.isHeard(s));
     if (heard.length === 0) {
       this.onmessage('Nobody can be heard. Unmute a speaker first.');
       return;
     }
+    if (heard.length < voices.length) {
+      const others = listed(voices.filter((s) => !this.isHeard(s)));
+      this.onmessage(`${others} cannot be heard right now, so the export leaves them out.`);
+    }
+    // Whatever is changed from now on is not in this export.
+    const edited = heard.filter((s) => s.edited);
+    for (const speaker of edited) speaker.edited = false;
     this.abort = new AbortController();
     try {
       const job = {
@@ -262,6 +294,7 @@ export class Session {
           : 'The audio is saved.',
       );
     } catch (e) {
+      for (const speaker of edited) speaker.edited = true;
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
         this.onmessage(`The export failed. ${e instanceof Error ? e.message : String(e)}`);
       }

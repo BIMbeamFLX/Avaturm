@@ -14,9 +14,14 @@ const player = vi.hoisted(() => ({
 }));
 const openSpeaker = vi.hoisted(() => vi.fn());
 const exportAudio = vi.hoisted(() => vi.fn());
+const download = vi.hoisted(() => vi.fn());
 vi.mock('../../src/audio/player', () => ({ Player: { create: async () => player } }));
 vi.mock('../../src/studio/speaker', () => ({ Speaker: { open: openSpeaker } }));
-vi.mock('../../src/studio/save', () => ({ exportAudio, fileName: () => 'a.wav' }));
+vi.mock('../../src/studio/save', () => ({
+  exportAudio,
+  download,
+  fileName: (name: string, ending: string) => name + ending,
+}));
 
 const { Session } = await import('../../src/studio/session');
 
@@ -38,11 +43,15 @@ const anna = new File([], 'anna.mp4');
 const jonas = new File([], 'jonas.mp4');
 
 let session: InstanceType<typeof Session>;
+let messages: string[];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  player.time = 0;
   openSpeaker.mockImplementation(async (file: File) => speaker(file));
   session = new Session();
+  messages = [];
+  session.onmessage = (text) => messages.push(text);
 });
 
 describe('opening files', () => {
@@ -73,9 +82,27 @@ describe('opening files', () => {
     expect(player.play).not.toHaveBeenCalled();
   });
 
+  it('names the file that is being opened', async () => {
+    const first = Promise.withResolvers<Speaker>();
+    openSpeaker.mockReturnValueOnce(first.promise);
+    const seen: (string | null)[] = [];
+    session.onchange = () => seen.push(session.opening);
+    const added = session.add([anna, jonas]);
+    await vi.waitFor(() => expect(session.opening).toBe('anna.mp4'));
+    first.reject(new Error('anna.mp4 is not a video.'));
+    await added;
+    expect(seen).toEqual(['anna.mp4', 'jonas.mp4', null]);
+    expect(messages).toEqual(['anna.mp4 is not a video.']);
+  });
+
+  it('takes nobody twice when the files are dropped again', async () => {
+    await session.add([anna]);
+    await session.add([anna, jonas]);
+    expect(session.speakers.map((s) => s.name)).toEqual(['anna.mp4', 'jonas.mp4']);
+    expect(messages).toEqual(['anna.mp4 is on the table already.']);
+  });
+
   it('names a file that has gone in the meantime', async () => {
-    const messages: string[] = [];
-    session.onmessage = (text) => messages.push(text);
     player.open.mockResolvedValueOnce([1]);
     await session.add([anna, jonas]);
     await vi.waitFor(() => expect(messages).toHaveLength(1));
@@ -113,6 +140,17 @@ describe('two speakers', () => {
     expect(heard()[0]!.voice).toEqual({ ...NATURAL, pitch: -4, level: -6 });
   });
 
+  it('gets a voice ready that is chosen in the pause', async () => {
+    session.seek(4);
+    player.time = 4;
+    player.seek.mockClear();
+    session.setVoice(first, { pitch: -4 });
+    expect(player.seek).toHaveBeenCalledExactlyOnceWith(4, [0, 0], 10);
+    await session.togglePlay();
+    session.setVoice(first, { pitch: -5 });
+    expect(player.seek).toHaveBeenCalledTimes(1);
+  });
+
   it('goes on playing after a jump, even if the player has just reached the end', async () => {
     await session.togglePlay();
     player.play.mockClear();
@@ -143,6 +181,49 @@ describe('two speakers', () => {
     running.resolve();
     await exported;
     expect(session.unsaved).toBe(false);
+  });
+
+  it('warns before changed voices are lost, until they are exported', async () => {
+    for (const s of [first, second]) set(s, { step: 'done', saved: true });
+    session.setVoice(first, { pitch: -4 });
+    session.setOffset(second, 2);
+    expect([first, second].map((s) => session.isUnsaved(s))).toEqual([true, true]);
+
+    exportAudio.mockRejectedValueOnce(new DOMException('', 'AbortError'));
+    await session.exportAudio();
+    expect(session.unsaved).toBe(true);
+
+    const running = Promise.withResolvers<void>();
+    exportAudio.mockReturnValueOnce(running.promise);
+    const exported = session.exportAudio();
+    session.setVoice(first, { pitch: -5 });
+    running.resolve();
+    await exported;
+    expect([first, second].map((s) => session.isUnsaved(s))).toEqual([true, false]);
+  });
+
+  it('says whom an export leaves out', async () => {
+    Object.assign(second, { name: 'Jonas' });
+    session.setSolo(first, true);
+    await session.exportAudio();
+    expect(messages[0]).toBe('Jonas cannot be heard right now, so the export leaves them out.');
+    session.setSolo(first, false);
+    messages.length = 0;
+    await session.exportAudio();
+    expect(messages).toEqual(['The audio is saved.']);
+  });
+
+  it('says that the browser may ask before it takes several tracks', () => {
+    set(first, { result: new Blob() });
+    session.saveTracks();
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(messages).toEqual([]);
+    set(second, { result: new Blob() });
+    session.saveTracks();
+    expect(download).toHaveBeenLastCalledWith(expect.any(Blob), 'jonas.track.json');
+    expect(messages).toEqual([
+      '2 face tracks go to your downloads. If the browser asks, allow several files.',
+    ]);
   });
 
   it('starts nobody later than a day into the episode', () => {

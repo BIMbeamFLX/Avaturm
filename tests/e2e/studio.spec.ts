@@ -188,6 +188,68 @@ test('cancels an export and takes speakers off the table', async ({
   await expect(page.locator('body')).toHaveAttribute('data-state', 'empty');
 });
 
+test('goes on with the keys after typing and after the mouse', async ({ page, context }) => {
+  const anna = await makeRecording(context, 'anna.webm');
+  await page.goto('/');
+  // Files that arrive do not disturb whoever writes the title.
+  const title = page.locator('#title');
+  await title.focus();
+  await page.locator('#files').setInputFiles([anna, { ...anna, name: 'ben.webm' }]);
+  await expect(page.locator('#heads li')).toHaveCount(2);
+  await expect(title).toBeFocused();
+  await page.keyboard.type('12 songs');
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveValue('12 songs');
+
+  const name = page.locator('#name');
+  await page.keyboard.press('2');
+  await expect(name).toHaveValue('Ben');
+  await page.locator('#tab-video').click();
+  await page.locator('#offset').fill('1');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('1');
+  await expect(name).toHaveValue('Anna');
+  await name.fill('Anna K');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: 'Mute Anna K' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.press('2');
+  await expect(page.locator('#offset')).toHaveValue('1');
+
+  // The keys go to the next speaker while the caps are still on their way there.
+  await page.locator('#tab-voice').click();
+  await page.getByRole('radio', { name: 'Giant' }).click();
+  const pitch = page.locator('#bank').getByLabel('Pitch');
+  await expect(pitch).toHaveValue('-8');
+  await pitch.focus();
+  await page.keyboard.press('1');
+  await expect(name).toHaveValue('Anna K');
+  await page.keyboard.press('ArrowUp');
+  await expect(pitch).toHaveValue('0.5');
+
+  // The mouse has left a fader, the volume or the lines: the keys move the playhead and play.
+  await page.keyboard.press('End');
+  await expect.poll(() => playhead(page)).toBe(5);
+  for (const slider of [pitch, page.locator('#volume')]) {
+    await slider.click();
+    const value = await slider.inputValue();
+    await page.keyboard.press('Home');
+    await expect.poll(() => playhead(page)).toBe(0);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => playhead(page)).toBe(5);
+    await expect(slider).toHaveValue(value);
+  }
+  await page.locator('.lines').click({ position: { x: 60, y: 10 } });
+  await expect(page.locator('#lines')).not.toBeChecked();
+  await expect(page.locator('#lines')).not.toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(onAir(page)).toHaveAttribute('data-air', 'on');
+  await expect(page.locator('#lines')).not.toBeChecked();
+});
+
 test('turns the page when the playhead leaves the view', async ({ page, context }) => {
   await openStudio(page, [await makeRecording(context, 'anna.webm')]);
   await page.locator('#tab-video').click();

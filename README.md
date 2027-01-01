@@ -46,6 +46,7 @@ Start all recordings at the same time. If one was started late, set its start un
 | Home, End | To the start or the end |
 | 1 to 4 | Select a speaker |
 | M, S | Mute or solo the selected speaker |
+| ↑ ↓ | Move the fader that was used last by one step |
 
 Hold **Hold to hear the original** to compare a changed voice with its recording. Double-click a
 fader for its neutral value. On the timeline, drag to move the playhead, turn the wheel to scroll
@@ -55,7 +56,8 @@ Chromium browsers ask where the WAV file should go and write straight to that pl
 it to its private storage first and then hands it over as a download. That copy is deleted the next
 time Avaturm is opened at the same address.
 
-Nothing else is kept. Save the face tracks and export the audio before you close the page.
+Nothing else is kept. Save the face tracks and export the audio before you close the page. The
+tracks are one file per speaker: if the browser asks whether it may download several, allow it.
 
 ## Limits
 

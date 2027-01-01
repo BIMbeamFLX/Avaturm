@@ -200,7 +200,12 @@ export class Panel {
         this.showFader(own);
         if (this.speaker) this.session.setVoice(this.speaker, { [key]: value });
       };
-      input.addEventListener('input', () => set(input.valueAsNumber));
+      input.addEventListener('input', () => {
+        // Whoever is faster than the motor finds the cap between two steps.
+        input.step = String(STEPS[key]);
+        input.value = String(input.valueAsNumber);
+        set(input.valueAsNumber);
+      });
       input.addEventListener('dblclick', () => set(NATURAL[key]));
       this.faders.push(own);
       group.append(fader);
@@ -218,16 +223,18 @@ export class Panel {
   private moveFaders(speaker: Speaker, elapsed: number): void {
     const held = this.session.bypassed === speaker;
     for (const fader of this.faders) {
-      const { key, shown } = fader;
+      const { key, input, shown } = fader;
       const goal = held && key !== 'level' ? NATURAL[key] : speaker.voice[key];
       if (shown === goal) continue;
       const { min, max } = VOICE_LIMITS[key];
       const way = (goal - shown) / (max - min);
       const step = clamp(way * (1 - Math.exp(-14 * elapsed)), -MOTOR * elapsed, MOTOR * elapsed);
-      const there = Number.isNaN(shown) || this.calm.matches || Math.abs(way - step) < 0.003;
+      // Under the focus it is there at once: the next key press starts from where it is.
+      const atOnce = Number.isNaN(shown) || this.calm.matches || input === document.activeElement;
+      const there = atOnce || Math.abs(way - step) < 0.003;
       fader.shown = there ? goal : shown + step * (max - min);
       // On its way the cap also stops between the steps.
-      fader.input.step = there ? String(STEPS[key]) : 'any';
+      input.step = there ? String(STEPS[key]) : 'any';
       this.showFader(fader);
     }
   }
@@ -260,7 +267,7 @@ export class Panel {
       const { speaker } = this;
       // The second click of a double click would hit the next speaker.
       if (!speaker || e.detail > 1) return;
-      const question = `Remove ${speaker.name}? The face track is not saved and will be lost.`;
+      const question = `Remove ${speaker.name}? The voice and any unsaved face track will be lost.`;
       if (!session.isUnsaved(speaker) || confirm(question)) session.remove(speaker);
     });
 

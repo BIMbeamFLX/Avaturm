@@ -22,6 +22,14 @@ const volume = byId<HTMLInputElement>('volume');
 const save = byId<HTMLButtonElement>('save');
 const exporting = byId<HTMLButtonElement>('export');
 const mix = byId('mix');
+const note = byId('invite-note');
+
+if (!('VideoDecoder' in window) || !('AudioWorkletNode' in window)) {
+  note.textContent =
+    'This browser cannot open videos here. Use a current Chrome, Edge or Firefox, and an address that starts with https or localhost.';
+  files.closest('label')!.hidden = true;
+}
+const invitation = note.textContent ?? '';
 
 /* ---------- what is shown ---------- */
 
@@ -57,12 +65,12 @@ function setProgress(button: HTMLElement, text: string, share: number): void {
 }
 
 function render(): void {
-  const { speakers, playing, tracked, exporting: exported } = session;
+  const { speakers, playing, opening, tracked, exporting: exported } = session;
   const state = speakers.length > 0 ? 'working' : 'empty';
   if (state !== document.body.dataset.state) {
     document.body.dataset.state = state;
-    // What had the focus is gone with the old screen.
-    (speakers.length > 0 ? byId('play') : files).focus();
+    // What had the focus is gone with the old screen. The title is on both.
+    if (document.activeElement !== title) (speakers.length > 0 ? byId('play') : files).focus();
   }
   document.body.dataset.speakers = String(speakers.length);
   document.body.dataset.air = playing ? 'on' : 'off';
@@ -71,6 +79,8 @@ function render(): void {
   find(byId('play'), 'use').setAttribute('href', playing ? '#i-pause' : '#i-play');
   setText(byId('total'), `of ${clock(session.duration)}`);
   byId('add').hidden = speakers.length >= MAX_SPEAKERS;
+  setText(find(byId('add'), 'span'), opening ? `Opening ${opening}` : 'Add speaker');
+  setText(note, opening ? `Opening ${opening}` : invitation);
 
   save.disabled = tracked !== null;
   save.hidden = tracked === null && speakers.every((s) => !s.tracking.result);
@@ -159,12 +169,16 @@ const KEYS: Record<string, () => unknown> = {
 };
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (session.speakers.length === 0) return;
   const target = e.target as HTMLElement;
-  // Text fields need every key, sliders their arrows, buttons under the focus the space bar.
-  if (target.matches('input:not([type="range"], [type="checkbox"])')) return;
-  if (target.matches('[type="range"]') && /^(Arrow|Home|End)/.test(e.key)) return;
+  // Text fields need every key. Behind Enter, the keys work the desk again.
+  if (target.matches('[type="text"], [type="number"]')) {
+    if (e.key === 'Enter' || e.key === 'Escape') target.blur();
+    return;
+  }
+  if (session.speakers.length === 0) return;
+  // Buttons need the space bar, the volume its arrows. Faders stand upright: up and down will do.
   if (target.matches('button, [type="checkbox"]') && e.key === ' ') return;
+  if (target === volume && /^(Arrow|Home|End)/.test(e.key)) return;
   const speaker = session.speakers[Number(e.key) - 1];
   const action = speaker
     ? () => session.select(speaker)
@@ -174,17 +188,15 @@ document.addEventListener('keydown', (e) => {
   // A key that is held goes on jumping, but does not switch on and off.
   if (!e.repeat || e.key.startsWith('Arrow')) action();
 });
-// A click with the mouse does not keep the focus, so the space bar goes on to play and pause.
+// A click with the mouse does not keep the focus, so the keys go on to work the desk.
 document.addEventListener('click', (e) => {
-  if (e.detail > 0) (e.target as Element).closest<HTMLElement>('button, [type="checkbox"]')?.blur();
+  const focused = document.activeElement as HTMLElement | null;
+  if (e.detail > 0 && focused?.matches('button, [type="checkbox"], #volume')) focused.blur();
 });
 
 title.addEventListener('input', () => {
   session.title = title.value;
   fitInput(title);
-});
-title.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === 'Escape') title.blur();
 });
 fitInput(title);
 
@@ -222,13 +234,6 @@ window.addEventListener('beforeunload', (e) => {
   if (session.unsaved) e.preventDefault();
 });
 
-if (!('VideoDecoder' in window) || !('AudioWorkletNode' in window)) {
-  setText(
-    byId('invite-note'),
-    'This browser cannot open videos here. Use a current Chrome, Edge or Firefox, and an address that starts with https or localhost.',
-  );
-  files.closest('label')!.hidden = true;
-}
 void clearTemporaryFile();
 // The timeline draws text, so the font has to be there.
 document.fonts.load("450 13px 'Radio Canada'").finally(() => requestAnimationFrame(frame));

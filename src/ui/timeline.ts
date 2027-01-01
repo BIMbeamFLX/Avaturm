@@ -58,7 +58,11 @@ export class Timeline {
 
   constructor(private readonly session: Session) {
     this.overview = new Overview(session, this.view);
-    this.view.onchange = () => this.draw();
+    this.view.onchange = () => {
+      // The pointer is at another moment now.
+      this.peek.hidden = true;
+      this.draw();
+    };
     new ResizeObserver(() => this.resize()).observe(this.score);
     this.listen();
   }
@@ -114,10 +118,10 @@ export class Timeline {
     }
     this.score.setAttribute('aria-valuemax', String(Math.round(duration)));
     this.score.setAttribute('aria-valuenow', String(Math.round(time)));
-    // Screen readers read this out. After a jump they should, but not every second.
+    // Screen readers read this out under the focus. After a jump they should, not every second.
     const jumped = Math.abs(time - this.lastTime) > 1;
     this.lastTime = time;
-    if (playing && !jumped) return;
+    if (playing && !jumped && document.activeElement === this.score) return;
     this.score.setAttribute('aria-valuetext', `${clock(time)} of ${clock(duration)}`);
   }
 

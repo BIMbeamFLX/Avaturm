@@ -47,6 +47,8 @@ export class Speaker {
   voice: VoiceSettings = { ...NATURAL };
   muted = false;
   solo = false;
+  /** Voice or start have been changed since the last export. */
+  edited = false;
   readonly tracking: FaceTracking;
   /** Loudness 0..255 over the whole video. Fills up while the sound is read. */
   readonly peaks: Uint8Array;

@@ -142,7 +142,8 @@ button {
   outline-offset: 2px;
 }
 
-.table :focus-visible {
+.table :focus-visible,
+.invite a:focus-visible {
   outline-color: var(--ink);
 }
 
@@ -945,8 +946,14 @@ input[type='range'] {
 }
 .add svg,
 .zoom svg {
+  flex: none;
   width: 18px;
   height: 18px;
+}
+.add span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .heads {
@@ -1367,6 +1374,7 @@ input[type='range'] {
   max-width: 44ch;
   font-size: 16px;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 
 .invite a {
@@ -1422,6 +1430,11 @@ input[type='range'] {
   justify-items: center;
   gap: 6px;
   transform: translateX(-50%);
+}
+/* Below are the button for the files and what they may be. */
+[data-state='empty'] .messages {
+  top: 64px;
+  bottom: auto;
 }
 .messages button {
   min-height: 38px;

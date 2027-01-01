@@ -96,7 +96,7 @@
     </main>
 
     <section class="table" aria-label="Timeline">
-      <div class="corner"><button type="button" id="add" class="add"><svg aria-hidden="true"><use href="#i-plus" /></svg>Add speaker</button></div>
+      <div class="corner"><button type="button" id="add" class="add"><svg aria-hidden="true"><use href="#i-plus" /></svg><span></span></button></div>
       <ol class="heads" id="heads"></ol>
       <div class="score" id="score" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0">
         <canvas></canvas>
@@ -174,7 +174,7 @@
       <div class="invite">
         <h2>Drop one video per speaker</h2>
         <label class="choose"><input type="file" id="files" accept="video/*,.mkv,.mov" multiple />Choose files</label>
-        <p id="invite-note">One to four people. MP4, MOV, MKV or WebM.</p>
+        <p id="invite-note" role="status">One to four people. MP4, MOV, MKV or WebM.</p>
         <a href="licenses.txt" target="_blank">Open-source licences</a>
       </div>
     </section>
