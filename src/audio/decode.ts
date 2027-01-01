@@ -172,5 +172,7 @@ function toBlock(sample: AudioSample, timestamp: number): DecodedBlock {
 function plane(sample: AudioSample, planeIndex: number): Float32Array {
   const data = new Float32Array(sample.numberOfFrames);
   sample.copyTo(data, { format: 'f32-planar', planeIndex });
+  // Recordings in floats can hold broken samples. Filters and echoes would keep them for ever.
+  for (let i = 0; i < data.length; i++) if (!(Math.abs(data[i]!) < 1e3)) data[i] = 0;
   return data;
 }

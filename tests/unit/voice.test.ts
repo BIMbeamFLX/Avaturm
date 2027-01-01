@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCK, SAMPLE_RATE } from '../../src/audio/format';
 import { VoiceChain } from '../../src/voice/chain';
+import { Downmix } from '../../src/voice/downmix';
 import { FFT } from '../../src/voice/fft';
 import { Biquad, Radio } from '../../src/voice/radio';
 import { Robot } from '../../src/voice/robot';
@@ -206,6 +207,27 @@ describe('Room', () => {
   });
 });
 
+describe('Downmix', () => {
+  it.each([1, 1.5, 2])('leaves two microphones alone that are %d ms apart', (ms) => {
+    const late = Math.round((ms * SAMPLE_RATE) / 1000);
+    for (const formants of [
+      [700, 1200, 2600],
+      [450, 2000, 2700],
+      [300, 2300, 3000],
+    ]) {
+      const left = vowel(160, 48000, formants);
+      const right = left.map((_, i) => left[i - late] ?? 0);
+      const downmix = new Downmix();
+      const mono = new Float32Array(left.length);
+      for (let i = 0; i < left.length; i += BLOCK) {
+        const block = (x: Float32Array) => x.subarray(i, i + BLOCK);
+        downmix.process(block(left), block(right), block(mono));
+      }
+      expect(peak(mono.map((v, i) => v - (left[i]! + right[i]!) / 2))).toBeLessThan(1e-6);
+    }
+  });
+});
+
 describe('VoiceChain', () => {
   it('passes a natural voice bit for bit, both sides, only later', () => {
     const x = noise(38400);
@@ -293,18 +315,6 @@ describe('VoiceChain', () => {
       }
       expect(resets).toHaveLength(2);
       expect(resets[1]! % 2).toBe(0);
-    }
-  });
-
-  it('gets over broken samples in the recording', () => {
-    const x = noise(38400, 0.3);
-    x[9000] = Number.NaN;
-    x[9500] = Number.POSITIVE_INFINITY;
-    x[10000] = 1e30;
-    for (const name of PRESET_NAMES) {
-      const { left, right } = run(x, VOICE_PRESETS[name]);
-      expect(Math.max(peak(left), peak(right)), name).toBeLessThan(3);
-      expect([...left, ...right].every(Number.isFinite), name).toBe(true);
     }
   });
 

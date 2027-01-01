@@ -222,6 +222,31 @@ it('finds the sound that can be decoded behind one that cannot', async () => {
   expect(await track?.getCodec()).toBe('vorbis');
 });
 
+it('takes broken samples out of a recording in floats', async () => {
+  const target = new BufferTarget();
+  const output = new Output({ format: new MkvOutputFormat(), target });
+  const source = new AudioSampleSource({ codec: 'pcm-f32' });
+  output.addAudioTrack(source);
+  await output.start();
+  const data = new Float32Array(SECOND).fill(0.25);
+  data.set([Number.NaN, Number.POSITIVE_INFINITY, 1e30, Number.NEGATIVE_INFINITY], 9000);
+  const sample = new AudioSample({
+    data,
+    format: 'f32',
+    numberOfChannels: 1,
+    sampleRate: SECOND,
+    timestamp: 0,
+  });
+  await source.add(sample);
+  sample.close();
+  await output.finalize();
+  const heard: number[] = [];
+  const file = new Blob([target.buffer!]);
+  for await (const { left } of decodeAudio((await openAudio(file))!)) heard.push(...left);
+  const expected = Array.from(data, (v, i) => (i >= 9000 && i < 9004 ? 0 : v));
+  expect(heard).toEqual(expected);
+});
+
 it.each([3, 4, 6])('hears a voice that is on the last of %i channels', async (channels) => {
   const target = new BufferTarget();
   const output = new Output({ format: new MkvOutputFormat(), target });
