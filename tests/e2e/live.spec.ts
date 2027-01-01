@@ -450,6 +450,18 @@ test('leaves the recordings alone and comes back to them', async ({ page, contex
     await expect(state(page)).toHaveAttribute('data-air', 'off');
     expect(await at()).toBe(before);
   }
+
+  // A key that is held works one button, and not the one that comes in its place.
+  await page.getByRole('button', { name: 'Webcam', exact: true }).focus();
+  for (const next of ['live', 'working']) {
+    await page.keyboard.down('Enter');
+    await expect(state(page)).toHaveAttribute('data-state', next);
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(300);
+    await expect(state(page)).toHaveAttribute('data-state', next);
+    await page.keyboard.up('Enter');
+  }
+  await expect(state(page)).toHaveAttribute('data-air', 'off');
 });
 
 test('a webcam that is refused says why, and can be asked for again', async ({ page }) => {

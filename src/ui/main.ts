@@ -173,6 +173,10 @@ const ignoreSecond = (e: MouseEvent) => {
   }
 };
 document.addEventListener('click', ignoreSecond, { capture: true });
+// Nor may a key that is held press the button that gets the focus next.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.repeat) e.preventDefault();
+});
 
 const on = (id: string, action: () => unknown) => byId(id).addEventListener('click', action);
 on('play', () => session.togglePlay());

@@ -48,7 +48,8 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
   the playhead are behind it, and on the empty page in a low window a link.*
 - **L6** The live view must be shown in all states but Off, the studio and its sign only in Off. Studio
   keys and dropped files do nothing. With the keyboard, the focus must move to `Stop the webcam`; after
-  a click with the mouse it must not. *Space is the studio's key to play, and would press Stop.*
+  a click with the mouse it must not. *Space is the studio's key to play, and would press Stop.* A key
+  that is held must work one button only. *Else Enter on `Webcam` goes live and stops at once.*
 - **L7** The tiles must have the same width and height, side by side, webcam left, at 1024 x 640 and
   1920 x 1080 CSS pixels and after a resize. The picture covers its tile, cut, never stretched.
 - **L8** Until `load` has resolved, the avatar tile must say `Loading the avatar`.
