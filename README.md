@@ -1,8 +1,8 @@
 # Avaturm
 
 A podcast studio in the browser. It reads webcam recordings, tracks every face for a 3D avatar and
-changes the voices. Everything runs on your computer: no backend, no uploads, no request to any
-other server.
+changes the voices. Live, it shows your webcam beside an avatar that does what you do. Everything
+runs on your computer: no backend, no uploads, no request to any other server.
 
 ![The studio with three speakers](docs/studio.webp)
 
@@ -12,6 +12,8 @@ other server.
 
 ## What works
 
+- **Live.** Your webcam on the left, a 3D avatar on the right that moves head and face as you do, at
+  the same time. [What it has to do](docs/live-mode.md) is written down.
 - **Speakers.** One to four, each with a video of their own, played in sync.
 - **Face tracking.** 51 blendshape weights and the head pose for every frame, shown live and saved
   as one [track file](docs/track-format.md) per speaker.
@@ -34,12 +36,27 @@ npm install
 npm run dev
 ```
 
-Open the address it prints and drop the recordings onto the page. Tracking starts by itself.
+Open the address it prints. Press **Go live with your webcam**, or drop recordings onto the page:
+tracking starts by itself.
 
 `npm run build` writes the app to `dist/`, plain files for any web server. `npm run preview` serves
 them.
 
-## Use it
+## Go live
+
+![The webcam on the left, the avatar on the right](docs/live.webp)
+
+*The person in this picture is drawn, too.*
+
+Allow the webcam when the browser asks. It is on as long as the red sign says **On air**, also while
+the page is hidden. **Stop the webcam** switches it off. Nothing from it is recorded or kept, and the
+microphone is not used. Recordings in the studio stay as they are.
+
+If the avatar looks down or lifts its brows while you do not, press **Set neutral face** and look
+straight ahead until the countdown on the button is over. The avatar then shows how you differ from
+that face.
+
+## Work with recordings
 
 Start all recordings at the same time. If one was started late, set its start under **Video**.
 
@@ -71,10 +88,15 @@ tracks are one file per speaker: if the browser asks whether it may download sev
 
 ## Limits
 
-- **Tracking takes time.** On a laptop with an i9-13900HX that was busy with other work, Chromium
-  got through about 90 pictures per second and Firefox through 45, all speakers together. Three
-  people who talk for an hour at 25 pictures per second are 270,000 pictures: 50 or 100 minutes.
-  You can listen and work on the voices meanwhile, but the page has to stay open.
+- **Live needs a computer that is not busy.** On a laptop with an i9-13900HX the avatar followed every
+  picture of a drawn face, 30 per second in Chromium and 23 in Firefox, 26 milliseconds after the
+  browser had it. While other programs kept the graphics card busy, it took 72 milliseconds in
+  Chromium. What the webcam itself needs comes on top. The line at the bottom shows your numbers.
+- **Live needs a page in sight.** The avatar stands still while its page is in the background.
+- **Tracking takes time.** On the same laptop, busy with other work, Chromium got through about 90
+  pictures per second and Firefox through 45, all speakers together. Three people who talk for an
+  hour at 25 pictures per second are 270,000 pictures: 50 or 100 minutes. You can listen and work on
+  the voices meanwhile, but the page has to stay open.
 - **The export takes time, too.** 42 minutes with three changed voices took 5½ minutes there.
 - **Four videos in 1920 × 1080** play smoothly in Chromium. Firefox showed 10 to 25 pictures per
   second of each, and fewer while faces were tracked.
@@ -112,6 +134,9 @@ all of them, with one exception: Firefox on Linux could not read H.264 on a syst
 HEVC only worked in Chrome and Edge on Windows, where the graphics card has to decode it. When a
 browser cannot read a file, the app says so.
 Recordings that Chromium (WebM, MP4) and Firefox (WebM) had made themselves played in both.
+
+With `privacy.resistFingerprinting` switched on, Firefox hides from the page what it takes to read
+videos and webcams. Avaturm then says that it cannot open them.
 
 Before version 164, Firefox on Linux can freeze a page that asks how late the sound comes out. This is
 Mozilla's bug 2087988, and [the change that fixes it](https://github.com/mozilla-firefox/firefox/commit/2d01fc66951978aa411098070105429be18f62fd)
@@ -153,6 +178,7 @@ browsers are read once more when they are opened, to give them an index.
 | [`src/audio`](src/audio) | Decodes, resamples and mixes all speakers. Playing and exporting use the same mixer, so they sound the same. |
 | [`src/video`](src/video) | Shows the pictures that belong to the sound that is heard |
 | [`src/file`](src/file) | Opens the pictures of recordings and finds the way through those that are damaged or have no index |
+| [`src/live`](src/live) | Takes the pictures of the webcam and follows the face in them |
 | [`src/studio`](src/studio) | The speakers, the playhead and what is running |
 | [`src/ui`](src/ui) | The page |
 

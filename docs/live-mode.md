@@ -150,7 +150,7 @@ Chromium and 1 ms in Firefox at the 90th percentile.
   `o = max(0.2, r)`. *The tracker never says 1 for a shut eye, and the avatar would not shut its own.
   [VMagicMirror](https://github.com/malaybaku/VMagicMirror) uses the same tracker and takes 0.2 for
   open and 0.5 for shut; its manual calls 0 to 0.3 and 0.4 to 0.7 typical. Two photos of open eyes
-  gave 0 to 0.21.*
+  gave 0 to 0.21. Avatars of recordings get the same.*
 - **L32** `Set neutral face` must count `Look straight ahead: 3`, `2`, `1` on the button, one per
   second; a click starts it again. Then it takes the frames with a face from the last 0.5 s of `t`:
   the median of each weight (a blink lifts the mean) and the normalised sum of the rotations.
