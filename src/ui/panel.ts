@@ -95,6 +95,10 @@ export class Panel {
     arrowKeys(byId('tabs'));
     for (const tab of this.tabs) tab.addEventListener('click', () => this.open(tab.dataset.tab!));
     this.open('voice');
+    window.addEventListener('resize', () => {
+      // A large window has room for the face beside the voice, and no tab for it.
+      if (this.root.dataset.tab === 'face' && !byId('tab-face').offsetParent) this.open('voice');
+    });
     this.listen();
   }
 
@@ -129,7 +133,6 @@ export class Panel {
       find(this.original, 'span'),
       held ? 'This is the original' : 'Hold to hear the original',
     );
-    this.tick(0);
   }
 
   /** Call once per animation frame: shows the face of the moment on the picture. */
@@ -248,11 +251,17 @@ export class Panel {
       fitInput(name);
     });
     offset.addEventListener('change', () => {
-      if (this.speaker) session.setOffset(this.speaker, offset.valueAsNumber || 0);
+      if (this.speaker && !Number.isNaN(offset.valueAsNumber)) {
+        session.setOffset(this.speaker, offset.valueAsNumber);
+      }
       offset.value = String(this.speaker?.offset ?? 0);
     });
-    byId('remove').addEventListener('click', () => {
-      if (this.speaker) session.remove(this.speaker);
+    byId('remove').addEventListener('click', (e) => {
+      const { speaker } = this;
+      // The second click of a double click would hit the next speaker.
+      if (!speaker || e.detail > 1) return;
+      const question = `Remove ${speaker.name}? The face track is not saved and will be lost.`;
+      if (!session.isUnsaved(speaker) || confirm(question)) session.remove(speaker);
     });
 
     const hold = (down: boolean) => {

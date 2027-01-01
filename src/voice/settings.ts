@@ -57,14 +57,3 @@ export function presetOf(v: VoiceSettings): PresetName | null {
     VOICE_KEYS.every((k) => k === 'level' || Math.abs(p[k] - v[k]) < 1e-6);
   return PRESET_NAMES.find((name) => same(VOICE_PRESETS[name])) ?? null;
 }
-
-/** Keep every value inside its limits. Anything that is not a number becomes neutral. */
-export function clampVoice(v: Partial<Record<VoiceKey, unknown>>): VoiceSettings {
-  const result = { ...NATURAL };
-  for (const key of VOICE_KEYS) {
-    const value = v[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    result[key] = Math.min(VOICE_LIMITS[key].max, Math.max(VOICE_LIMITS[key].min, value));
-  }
-  return result;
-}

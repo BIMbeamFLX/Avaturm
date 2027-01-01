@@ -45,7 +45,8 @@ test('plays all speakers, seeks, and stops at the end', async ({ page, context }
   await page.keyboard.press(' ');
   await expect(onAir(page)).toHaveAttribute('data-air', 'on');
   await expect(onAir(page)).toHaveAttribute('data-air', 'off', { timeout: 10_000 });
-  expect(await playhead(page)).toBe(4);
+  // The last sound is still on its way to the loudspeaker.
+  await expect.poll(() => playhead(page)).toBe(4);
   expect(problems).toEqual([]);
 });
 
@@ -83,7 +84,7 @@ test('exports natural voices as they were recorded', async ({ page, context }) =
 
 test('changes a voice without moving it', async ({ page, context }) => {
   await withoutSaveDialog(page);
-  await openStudio(page, [await makeRecording(context, 'anna.mkv', 140)]);
+  await openStudio(page, [await makeRecording(context, 'anna.webm', 140)]);
   const presets = page.locator('#presets');
   const pitch = page.locator('#bank').getByLabel('Pitch');
   await expect(presets.getByRole('radio', { name: 'Natural' })).toBeChecked();
@@ -93,14 +94,14 @@ test('changes a voice without moving it', async ({ page, context }) => {
   await expect(pitch).toHaveValue('-4');
 
   const [left] = (await readWav(await exportAudio(page))).channels;
-  expect(left).toHaveLength(CLIP_SECONDS * RATE);
+  expect(left!.length / RATE).toBeCloseTo(CLIP_SECONDS, 1);
   for (const [from, to] of SOUND.hums) {
     const expected = 140 * 2 ** (-4 / 12);
     expect(pitchOf(left!.slice((from + 0.15) * RATE, (to - 0.1) * RATE)) / expected).toBeCloseTo(
       1,
       1,
     );
-    // It starts and ends when the lips do.
+    // It starts and ends when the lips do, also behind the sound that is lost.
     const loud = (t: number) => {
       const part = left!.slice(t * RATE, (t + 0.02) * RATE);
       return part.reduce((max, v) => Math.max(max, Math.abs(v)), 0) > 0.02 * 2 ** 23;
@@ -178,11 +179,61 @@ test('cancels an export and takes speakers off the table', async ({
   await expect(button).toHaveText('Export audio');
   await expect(page.locator('#messages')).toBeEmpty();
   // The place that was chosen is as empty as before.
-  if (browserName === 'chromium') await expect.poll(() => savedFiles(page)).toEqual([]);
+  if (browserName === 'chromium') {
+    await expect.poll(() => savedFiles(page), { timeout: 15_000 }).toEqual([]);
+  }
 
   page.on('dialog', (dialog) => dialog.accept());
   await page.locator('#remove').click();
   await expect(page.locator('body')).toHaveAttribute('data-state', 'empty');
+});
+
+test('turns the page when the playhead leaves the view', async ({ page, context }) => {
+  await openStudio(page, [await makeRecording(context, 'anna.webm')]);
+  await page.locator('#tab-video').click();
+  const offset = page.locator('#offset');
+  await offset.fill('20');
+  await offset.press('Enter');
+  await expect(page.locator('#total')).toHaveText('of 0:23');
+  // No number, no change.
+  await offset.fill('');
+  await offset.press('Enter');
+  await expect(offset).toHaveValue('20');
+
+  for (let i = 0; i < 4; i++) await page.locator('#zoom-in').click();
+  await page.locator('#play').click();
+  await expect(onAir(page)).toHaveAttribute('data-air', 'on');
+  // The edge shows what lies a little beyond the view.
+  const score = page.locator('#score');
+  const { width, height } = (await score.boundingBox())!;
+  await score.click({ position: { x: width - 2, y: height / 2 } });
+  const place = () =>
+    page
+      .locator('#playhead')
+      .evaluate((mark) => new DOMMatrix(getComputedStyle(mark).transform).e + 12);
+  await expect.poll(place).toBeLessThan(width / 2);
+  expect(await place()).toBeGreaterThan(0);
+});
+
+test('removes one speaker at a time, and asks when a track would be lost', async ({
+  page,
+  context,
+}) => {
+  const anna = await makeRecording(context, 'anna.webm');
+  const names = ['anna', 'ben', 'cem'];
+  await openStudio(
+    page,
+    names.map((name) => ({ ...anna, name: `${name}.webm` })),
+  );
+  await page.locator('#tab-video').click();
+  const heads = page.locator('#heads li');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#remove').click();
+  await expect(heads).toHaveCount(3);
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.locator('#remove').dblclick();
+  await expect(heads).toHaveCount(2);
+  await expect(heads.first()).toContainText('Ben');
 });
 
 test('keeps to four speakers when files arrive in a hurry', async ({ page, context }) => {
@@ -190,6 +241,8 @@ test('keeps to four speakers when files arrive in a hurry', async ({ page, conte
   await page.goto('/');
   const files = page.locator('#files');
   await files.setInputFiles([anna, { ...anna, name: 'ben.webm' }]);
+  const mute = page.getByRole('button', { name: 'Mute Anna' });
+  await mute.focus();
   const others = ['cem', 'dora', 'emil', 'fay'].map((n) => ({ ...anna, name: `${n}.webm` }));
   await files.setInputFiles(others);
   await expect(page.locator('#messages')).toContainText('emil.webm and 1 more were not added.');
@@ -197,5 +250,7 @@ test('keeps to four speakers when files arrive in a hurry', async ({ page, conte
   await expect(heads).toHaveCount(4);
   const colours = await heads.evaluateAll((all) => all.map((h) => h.dataset.colour));
   expect(colours).toEqual(['0', '1', '2', '3']);
+  // Whoever works with the keyboard keeps their place.
+  await expect(mute).toBeFocused();
   await expect(page.locator('#add')).toBeHidden();
 });

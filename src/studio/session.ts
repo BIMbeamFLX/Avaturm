@@ -1,7 +1,7 @@
 import { SAMPLE_RATE } from '../audio/format';
 import type { Status } from '../audio/messages';
 import { Player } from '../audio/player';
-import { clampVoice, NATURAL, type VoiceSettings } from '../voice/settings';
+import { NATURAL, type VoiceSettings } from '../voice/settings';
 import { type Conversation, listen } from './conversation';
 import { namesOf } from './names';
 import { download, exportAudio, fileName } from './save';
@@ -12,11 +12,12 @@ export const MAX_SPEAKERS = 4;
 /** Trackers that run at the same time. More than six get into each other's way. */
 const MAX_TRACKERS = Math.min(6, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)));
 
-const UNTITLED = 'Untitled episode';
+/** No recording starts later than a day into the episode. */
+const LATEST_START = 86_400;
 
 /** Everything that is on the desk: the speakers, the playhead and what is running. */
 export class Session {
-  title = UNTITLED;
+  title = '';
   readonly speakers: Speaker[] = [];
   selected: Speaker | null = null;
   playing = false;
@@ -43,6 +44,7 @@ export class Session {
   private peaks: Status['peaks'] = { channels: [], master: 0 };
   private volume = 1;
   private talk: Conversation | null = null;
+  private relisten: ReturnType<typeof setTimeout> | null = null;
 
   /** Seconds until the last speaker has ended. */
   get duration(): number {
@@ -70,9 +72,11 @@ export class Session {
 
   /** There is work that would be lost with the page. */
   get unsaved(): boolean {
-    return this.speakers.some(
-      ({ tracking }) => !tracking.saved && ['running', 'done'].includes(tracking.step),
-    );
+    return this.abort !== null || this.speakers.some((s) => this.isUnsaved(s));
+  }
+
+  isUnsaved({ tracking }: Speaker): boolean {
+    return !tracking.saved && (tracking.step === 'running' || tracking.step === 'done');
   }
 
   isHeard(speaker: Speaker): boolean {
@@ -87,10 +91,6 @@ export class Session {
       channels: this.speakers.map((s, i) => (this.isHeard(s) ? (channels[i] ?? 0) : 0)),
       master,
     };
-  }
-
-  setTitle(title: string): void {
-    this.title = title.trim() || UNTITLED;
   }
 
   /** One after the other, also when more files are dropped while the first ones are opened. */
@@ -113,9 +113,15 @@ export class Session {
       try {
         const speaker = await Speaker.open(file, names[i]!, this.nextId++, colour);
         speaker.ontracking = () => this.onprogress();
+        speaker.tracking.onfail = (reason) =>
+          this.onmessage(`The face in ${file.name} was not tracked. ${reason}`);
         speaker.onsound = () => {
-          this.talk = null;
-          this.onprogress();
+          // Comes many times per second, but finding out who speaks takes a while.
+          this.relisten ??= setTimeout(() => {
+            this.relisten = null;
+            this.talk = null;
+            this.onprogress();
+          }, 500);
         };
         if (this.time > 0) speaker.seek(this.time);
         this.speakers.push(speaker);
@@ -155,7 +161,7 @@ export class Session {
   }
 
   setVoice(speaker: Speaker, voice: Partial<VoiceSettings>): void {
-    speaker.voice = clampVoice({ ...speaker.voice, ...voice });
+    speaker.voice = { ...speaker.voice, ...voice };
     this.updateChannels();
   }
 
@@ -171,7 +177,7 @@ export class Session {
 
   setOffset(speaker: Speaker, seconds: number): void {
     const { time } = this;
-    speaker.offset = Math.max(0, seconds);
+    speaker.offset = Math.min(LATEST_START, Math.max(0, seconds));
     this.talk = null;
     this.seek(time);
     this.onchange();
@@ -243,7 +249,7 @@ export class Session {
       };
       await exportAudio(job, fileName(this.title, '.wav'), this.abort.signal, (done) => {
         this.exporting = done;
-        this.onchange();
+        this.onprogress();
       });
       this.onmessage('The audio is saved.');
     } catch (e) {

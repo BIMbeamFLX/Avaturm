@@ -3,7 +3,7 @@ import { findTurns } from '../studio/conversation';
 import type { Session } from '../studio/session';
 import type { Speaker } from '../studio/speaker';
 import type { Span } from '../track/live';
-import { byId, context2d, find, fromTemplate, setText, sizeCanvas } from './dom';
+import { byId, clearCanvas, context2d, entriesFor, find, fromTemplate, setText } from './dom';
 import { clamp, clock, percent } from './numbers';
 import { Overview } from './overview';
 import { Thread } from './thread';
@@ -52,6 +52,9 @@ export class Timeline {
   private ruler = 0;
   private lane = 0;
   private headAt = -1;
+  /** Loudness of whoever has the word. Falls slower than the voice. */
+  private loud = 0;
+  private lastTime = 0;
 
   constructor(private readonly session: Session) {
     this.overview = new Overview(session, this.view);
@@ -65,9 +68,7 @@ export class Timeline {
     const { session } = this;
     const { speakers, selected } = session;
     if (this.heads.map((h) => h.speaker.id).join() !== speakers.map((s) => s.id).join()) {
-      this.heads = speakers.map((speaker) => this.buildHead(speaker));
-      byId('heads').replaceChildren(...this.heads.map((h) => h.root));
-      for (const head of this.heads) head.mark = colour('--mark', head.root);
+      this.heads = entriesFor(speakers, this.heads, (speaker) => this.buildHead(speaker));
       this.resize();
     }
     for (const { speaker, root, name, mute, solo, face } of this.heads) {
@@ -86,7 +87,7 @@ export class Timeline {
   }
 
   /** Call once per animation frame: puts the playhead where the sound is. */
-  tick(channels: readonly number[]): void {
+  tick(channels: readonly number[], elapsed: number): void {
     const { time, duration, speakers, playing } = this.session;
     const px = this.x(time);
     if (Math.abs(px - this.headAt) >= 1) {
@@ -106,17 +107,18 @@ export class Timeline {
     if (word) {
       const y = String(this.y(word.height));
       for (const dot of [ring, bead]) dot.setAttribute('cy', y);
-      const loud = playing && !this.calm.matches ? Math.min(1, channels[word.lane] ?? 0) : 0;
-      ring.setAttribute('r', (8.5 + loud * 8).toFixed(1));
+      const peak = playing && !this.calm.matches ? Math.min(1, channels[word.lane] ?? 0) : 0;
+      this.loud = Math.max(peak, this.loud - elapsed * 1.5);
+      ring.setAttribute('r', (8.5 + this.loud * 8).toFixed(1));
       this.playhead.dataset.colour = String(speakers[word.lane]?.colour ?? 0);
     }
     this.score.setAttribute('aria-valuemax', String(Math.round(duration)));
     this.score.setAttribute('aria-valuenow', String(Math.round(time)));
+    // Screen readers read this out. After a jump they should, but not every second.
+    const jumped = Math.abs(time - this.lastTime) > 1;
+    this.lastTime = time;
+    if (playing && !jumped) return;
     this.score.setAttribute('aria-valuetext', `${clock(time)} of ${clock(duration)}`);
-  }
-
-  zoom(factor: number): void {
-    this.view.zoom(factor, this.session.time);
   }
 
   /* ---------- places ---------- */
@@ -140,7 +142,6 @@ export class Timeline {
     this.ruler = Number.parseFloat(colour('--ruler'));
     this.lane = (this.height - this.ruler) / Math.max(1, this.heads.length);
     if (this.width === 0) return;
-    sizeCanvas(this.canvas, this.width, this.height);
     const ball = this.ruler - 10;
     find(this.playhead, '.mast').setAttribute('d', `M12 ${ball - 17}v12`);
     find(this.playhead, '.shaft').setAttribute('d', `M11.3 ${ball + 4}h1.4l1 ${this.height}h-3.4z`);
@@ -154,9 +155,7 @@ export class Timeline {
   private draw(): void {
     const { c, width, height, lane, ruler, session, heads } = this;
     if (width === 0 || heads.length === 0) return;
-    const ratio = this.canvas.width / width;
-    c.setTransform(ratio, 0, 0, ratio, 0, 0);
-    c.clearRect(0, 0, width, height);
+    clearCanvas(this.canvas, width, height);
     heads.forEach(({ speaker }, i) => {
       const top = ruler + i * lane;
       if (speaker === session.selected) {
@@ -191,9 +190,7 @@ export class Timeline {
     if (width === 0 || view.span === 0) return;
     const head = this.x(this.session.time);
     const step = RULER_STEPS.find((s) => (s / view.span) * width >= 78) ?? 7200;
-    const minor =
-      step /
-      (step === 1 ? 5 : step % 3 === 0 && step >= 15 ? 3 : step % 4 === 0 ? 4 : step === 2 ? 2 : 5);
+    const minor = RULER_STEPS.findLast((s) => s <= step / 3 && step % s === 0) ?? step / 2;
     c.clearRect(0, 0, width, ruler);
     c.font = "450 13px 'Radio Canada'";
     c.textBaseline = 'middle';
@@ -233,12 +230,13 @@ export class Timeline {
     }
     c.globalAlpha = strength;
     // The loudest peak of every pixel, mirrored.
-    const index = (px: number) => Math.floor((this.timeAt(px) - speaker.offset) * PEAKS_PER_SECOND);
+    const { peaks, offset } = speaker;
+    const index = (px: number) => Math.floor((this.timeAt(px) - offset) * PEAKS_PER_SECOND);
     const heights = Array.from({ length: width + 1 }, (_, px) => {
+      const from = index(px);
+      const to = Math.min(peaks.length, Math.max(index(px + 1), from + 1));
       let peak = 0;
-      for (let i = Math.max(0, index(px)); i < Math.max(index(px + 1), index(px) + 1); i++) {
-        peak = Math.max(peak, speaker.peaks[i] ?? 0);
-      }
+      for (let i = Math.max(0, from); i < to; i++) if (peaks[i]! > peak) peak = peaks[i]!;
       return Math.min(1, peak / loud) ** 0.8 * half;
     });
     c.beginPath();
@@ -321,17 +319,21 @@ export class Timeline {
     const { session } = this;
     const root = fromTemplate('lane');
     root.dataset.colour = String(speaker.colour);
+    byId('heads').append(root);
     const [name, mute, solo] = [find(root, '.name'), find(root, '.mute'), find(root, '.solo')];
     name.addEventListener('click', () => session.select(speaker));
     mute.addEventListener('click', () => session.setMuted(speaker, !speaker.muted));
     solo.addEventListener('click', () => session.setSolo(speaker, !speaker.solo));
-    return { speaker, root, name, mute, solo, face: find(root, 'p'), mark: '' };
+    const mark = colour('--mark', root);
+    return { speaker, root, name, mute, solo, face: find(root, 'p'), mark };
   }
 
   private listen(): void {
     const { score, session, peek } = this;
     let dragging = false;
-    const seek = (e: PointerEvent) => session.seek(this.timeAt(clamp(e.offsetX, 0, this.width)));
+    // Not beyond the view, or nobody would see the playhead any more.
+    const seek = (e: PointerEvent) =>
+      session.seek(this.timeAt(clamp(e.offsetX, PAD, this.width - PAD)));
     score.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       dragging = true;
@@ -359,11 +361,12 @@ export class Timeline {
         e.preventDefault();
         if (e.ctrlKey || e.metaKey) {
           this.view.zoom(Math.exp(e.deltaY * 0.002), this.timeAt(e.offsetX));
-          return;
+        } else {
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          const seconds = (delta / (this.width - 2 * PAD)) * this.view.span;
+          this.view.show(this.view.from + seconds, this.view.to + seconds);
         }
-        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        const seconds = (delta / (this.width - 2 * PAD)) * this.view.span;
-        this.view.show(this.view.from + seconds, this.view.to + seconds);
+        if (!dragging) this.showPeek(e.offsetX, e.offsetY);
       },
       { passive: false },
     );

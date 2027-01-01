@@ -88,7 +88,7 @@
             <div><dt>Length</dt><dd id="file-length"></dd></div>
             <div><dt>Picture</dt><dd id="file-size"></dd></div>
           </dl>
-          <label class="offset">Starts at<input id="offset" type="number" min="0" step="0.05" value="0" /><span>seconds into the episode</span></label>
+          <label class="offset">Starts at<input id="offset" type="number" min="0" max="86400" step="0.05" value="0" /><span>seconds into the episode</span></label>
           <p class="hint">Raise this for a recording that was started late, until the voices fit together.</p>
           <button type="button" class="remove" id="remove">Remove from the episode</button>
         </section>
@@ -205,7 +205,7 @@
     </template>
 
     <template id="fader">
-      <label class="fader"><span></span><span class="slot"><i></i><input type="range" /><output></output></span></label>
+      <label class="fader"><span></span><span class="slot"><i></i><input type="range" /><output aria-hidden="true"></output></span></label>
     </template>
 
     <script type="module" src="/src/ui/main.ts"></script>

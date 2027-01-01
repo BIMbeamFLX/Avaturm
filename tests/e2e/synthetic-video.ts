@@ -16,8 +16,12 @@ export const CLIP = {
 export const CLIP_SECONDS = 3.5;
 export const CLIP_FRAMES = CLIP.fps * CLIP_SECONDS;
 
-/** Somebody hums twice. */
-export const SOUND = { rate: 48_000, hums: [[0.5, 1.1] as const, [2, 2.6] as const] };
+/** Somebody hums twice. In the pause between, a WebM has lost some of its sound. */
+export const SOUND = {
+  rate: 48_000,
+  hums: [[0.5, 1.1] as const, [2, 2.6] as const],
+  lost: [1.3, 1.8] as const,
+};
 
 /** The recorded 16-bit samples. The browser gets this function too, so it stands on its own. */
 export function humAt(frame: number, hertz: number, sound: typeof SOUND): number {
@@ -132,11 +136,10 @@ export async function makeRecording(
         quality: new mb.Quality({ bitrate: 4e6 }),
       });
       output.addVideoTrack(source, { frameRate: clip.fps });
-      const microphone = new mb.AudioSampleSource(
+      const microphone =
         container === 'mkv'
-          ? { codec: 'pcm-s16' }
-          : { codec: 'opus', quality: new mb.Quality('high') },
-      );
+          ? new mb.AudioSampleSource({ codec: 'pcm-s16' })
+          : new mb.EncodedAudioPacketSource('opus');
       output.addAudioTrack(microphone);
       await output.start();
 
@@ -153,7 +156,24 @@ export async function makeRecording(
         sampleRate: sound.rate,
         timestamp: 0,
       });
-      await microphone.add(samples);
+      if (microphone instanceof mb.AudioSampleSource) await microphone.add(samples);
+      else {
+        const packets: [EncodedAudioChunk, EncodedAudioChunkMetadata | undefined][] = [];
+        const encoder = new AudioEncoder({
+          output: (chunk, meta) => packets.push([chunk, meta]),
+          error: (e) => console.error(e),
+        });
+        encoder.configure({ codec: 'opus', sampleRate: sound.rate, numberOfChannels: 1 });
+        const data = samples.toAudioData();
+        encoder.encode(data);
+        data.close();
+        await encoder.flush();
+        for (const [chunk, meta] of packets) {
+          const t = chunk.timestamp / 1e6;
+          if (t > sound.lost[0] && t < sound.lost[1]) continue;
+          await microphone.add(mb.EncodedPacket.fromEncodedChunk(chunk), meta);
+        }
+      }
       samples.close();
       const total = clip.fps * seconds;
       for (let i = 0; i < total; i++) {

@@ -9,7 +9,6 @@ import { Timeline } from './timeline';
 const JUMP_SECONDS = 5;
 /** News from decoders and trackers comes all the time. Showing them this often is enough. */
 const PROGRESS_MS = 250;
-const MESSAGE_MS = 9000;
 
 const session = new Session();
 const stage = new Stage(session);
@@ -34,14 +33,16 @@ session.onchange = () => {
 session.onprogress = () => {
   progressed = true;
 };
+// Messages stay until they are clicked. An export may end while nobody is looking.
 session.onmessage = (text) => {
+  const messages = byId('messages');
+  for (const old of [...messages.children]) if (old.textContent === text) old.remove();
   const message = document.createElement('button');
   message.type = 'button';
   message.title = 'Dismiss';
   message.textContent = text;
   message.addEventListener('click', () => message.remove());
-  byId('messages').append(message);
-  setTimeout(() => message.remove(), MESSAGE_MS);
+  messages.append(message);
 };
 
 function setProgress(button: HTMLElement, text: string, share: number): void {
@@ -86,13 +87,14 @@ function render(): void {
 }
 
 let before = performance.now();
+/** What was heard in the last frame, in seconds of the episode. */
+let heard = 0;
 let mixLevel = 0;
 let mixPeak = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const elapsed = Math.min(0.25, (now - before) / 1000);
   before = now;
-  const last = session.time;
   session.tick();
   if (changed || (progressed && now - renderedAt > PROGRESS_MS)) {
     changed = false;
@@ -102,12 +104,14 @@ function frame(now: number): void {
   }
   if (session.speakers.length === 0) return;
 
+  const { time } = session;
+  if (session.playing) timeline.view.follow(time, heard);
+  heard = time;
   const { channels, master } = session.takePeaks();
-  if (session.playing) timeline.view.follow(session.time, Math.max(0, last - elapsed));
   stage.tick(channels, elapsed);
-  timeline.tick(channels);
+  timeline.tick(channels, elapsed);
   panel.tick(elapsed);
-  setText(byId('time'), clock(session.time));
+  setText(byId('time'), clock(time));
   mixLevel = Math.max(onMeter(master), mixLevel - elapsed * 1.3);
   mixPeak = Math.max(mixLevel, mixPeak - elapsed * 0.12);
   const [bar, peak] = [find(mix, 'i'), find(mix, 'b')];
@@ -127,8 +131,8 @@ on('play', () => session.togglePlay());
 on('start', () => jump(-Infinity));
 on('back', () => jump(-JUMP_SECONDS));
 on('forward', () => jump(JUMP_SECONDS));
-on('zoom-in', () => timeline.zoom(0.6));
-on('zoom-out', () => timeline.zoom(1 / 0.6));
+on('zoom-in', () => timeline.view.zoom(0.6, session.time));
+on('zoom-out', () => timeline.view.zoom(1 / 0.6, session.time));
 on('zoom-fit', () => timeline.view.show(0, session.duration));
 on('add', () => files.click());
 on('save', () => session.saveTracks());
@@ -137,7 +141,6 @@ exporting.addEventListener('click', (e) => {
   if (e.detail > 1) return;
   void (session.exporting === null ? session.exportAudio() : session.cancelExport());
 });
-byId('lines').addEventListener('change', () => session.onchange());
 
 const KEYS: Record<string, () => unknown> = {
   ' ': () => session.togglePlay(),
@@ -162,7 +165,8 @@ document.addEventListener('keydown', (e) => {
     : KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!action) return;
   e.preventDefault();
-  action();
+  // A key that is held goes on jumping, but does not switch on and off.
+  if (!e.repeat || e.key.startsWith('Arrow')) action();
 });
 // A click with the mouse does not keep the focus, so the space bar goes on to play and pause.
 document.addEventListener('click', (e) => {
@@ -170,7 +174,7 @@ document.addEventListener('click', (e) => {
 });
 
 title.addEventListener('input', () => {
-  session.setTitle(title.value);
+  session.title = title.value;
   fitInput(title);
 });
 title.addEventListener('keydown', (e) => {

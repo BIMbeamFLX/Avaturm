@@ -29,18 +29,38 @@ export function fitInput(input: HTMLInputElement): void {
   if (input.parentElement) input.parentElement.dataset.value = input.value || input.placeholder;
 }
 
-/** 2D canvas in device pixels. `width` and `height` are CSS pixels. */
-export function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): number {
-  const ratio = window.devicePixelRatio || 1;
-  // Setting a size empties the canvas, so only when it is new.
-  const [w, h] = [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  return ratio;
-}
-
 export function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not create a 2D canvas.');
   return context;
+}
+
+/** An empty canvas as sharp as the screen. Draw on it in CSS pixels. */
+export function clearCanvas(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+): CanvasRenderingContext2D {
+  const ratio = window.devicePixelRatio || 1;
+  const [w, h] = [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
+  // A new size costs memory, also when it is the old one.
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const c = context2d(canvas);
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, width, height);
+  return c;
+}
+
+/**
+ * One entry of a list per speaker. Whoever stays keeps theirs, and with it the keyboard focus.
+ * `build` puts a new one on the page.
+ */
+export function entriesFor<S, E extends { speaker: S; root: Element }>(
+  speakers: readonly S[],
+  entries: readonly E[],
+  build: (speaker: S) => E,
+): E[] {
+  for (const { speaker, root } of entries) if (!speakers.includes(speaker)) root.remove();
+  return speakers.map((speaker) => entries.find((e) => e.speaker === speaker) ?? build(speaker));
 }

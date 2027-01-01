@@ -28,7 +28,7 @@ export function download(content: Blob, name: string): void {
 /** A name every file system accepts. */
 export function fileName(title: string, ending: string): string {
   const clean = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ');
-  return `${clean.replace(/^[ .]+|[ .]+$/g, '') || 'episode'}${ending}`;
+  return `${clean.replace(/^[ .]+|[ .]+$/g, '') || 'Untitled episode'}${ending}`;
 }
 
 /**
@@ -63,9 +63,9 @@ export async function exportAudio(
 
 /** The dialog has created the file already. Nobody should take an empty one for the episode. */
 async function removeEmpty(handle: FileSystemFileHandle): Promise<void> {
-  // The worker that has just been stopped still holds the file for some 20 ms.
-  for (let tries = 0; tries < 20; tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  // The browser holds the file until the last write of the stopped worker has reached the disk.
+  for (let pause = 50; pause < 20_000; pause *= 2) {
+    await new Promise((resolve) => setTimeout(resolve, pause));
     try {
       if ((await handle.getFile()).size === 0) await handle.remove?.();
       return;

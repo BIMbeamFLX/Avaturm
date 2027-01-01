@@ -36,6 +36,7 @@ export class FaceTracking {
   outline: Uint16Array = new Uint16Array();
 
   onchange: () => void = () => {};
+  onfail: (reason: string) => void = () => {};
   /** Receives what the first of the trackers is looking at. Null when nobody watches. */
   onpicture: ((image: ImageBitmap, t: number) => void) | null = null;
 
@@ -73,7 +74,6 @@ export class FaceTracking {
   /** Track the next stretch. Resolves when that has ended, well or badly. */
   trackNext(): Promise<void> {
     const index = this.started++;
-    if (index >= this.stretches.length) return Promise.resolve();
     const { promise, resolve } = Promise.withResolvers<void>();
     this.step = 'running';
     this.hire(index, resolve);
@@ -153,6 +153,7 @@ export class FaceTracking {
     this.step = 'failed';
     this.reason = reason;
     this.stop();
+    this.onfail(reason);
     this.onchange();
   }
 

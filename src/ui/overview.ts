@@ -1,5 +1,5 @@
 import type { Session } from '../studio/session';
-import { byId, context2d, find, sizeCanvas } from './dom';
+import { byId, clearCanvas, find } from './dom';
 import { clamp } from './numbers';
 import { PAD, SHORTEST, UNHEARD, type View } from './view';
 
@@ -26,10 +26,7 @@ export class Overview {
     const { clientWidth: width, clientHeight: height } = this.root;
     const { session, view } = this;
     if (width === 0) return;
-    const ratio = sizeCanvas(this.canvas, width, height);
-    const c = context2d(this.canvas);
-    c.setTransform(ratio, 0, 0, ratio, 0, 0);
-    c.clearRect(0, 0, width, height);
+    const c = clearCanvas(this.canvas, width, height);
     const row = Math.min(7, (height - 12) / colours.length);
     const top = (height - row * colours.length) / 2;
     colours.forEach((colour, i) => {

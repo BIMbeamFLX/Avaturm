@@ -1,7 +1,7 @@
 import { PEAKS_PER_SECOND } from '../audio/format';
 import type { Session } from '../studio/session';
 import type { Speaker } from '../studio/speaker';
-import { byId, context2d, find, fromTemplate, setText, sizeCanvas } from './dom';
+import { byId, clearCanvas, entriesFor, find, fromTemplate, setText } from './dom';
 import { clamp, onMeter, percent } from './numbers';
 import { toLight, type Voice, Wall } from './wall';
 
@@ -49,13 +49,12 @@ export class Stage {
     const { session } = this;
     const { speakers } = session;
     if (this.tiles.map((t) => t.speaker.id).join() !== speakers.map((s) => s.id).join()) {
-      this.tiles = speakers.map((speaker) => this.build(speaker));
-      this.seats.replaceChildren(...this.tiles.map((t) => t.root));
+      this.tiles = entriesFor(speakers, this.tiles, (speaker) => this.build(speaker));
       this.wallIsDrawn = false;
     }
     for (const tile of this.tiles) {
       const { speaker, notes } = tile;
-      const { step, progress, reason } = speaker.tracking;
+      const { step, progress } = speaker.tracking;
       setText(tile.plate, speaker.name);
       tile.pick.setAttribute('aria-label', `Select ${speaker.name}`);
       tile.pick.setAttribute('aria-pressed', String(speaker === session.selected));
@@ -65,7 +64,6 @@ export class Stage {
       notes.tracking.hidden = step !== 'running' && step !== 'waiting';
       setText(notes.tracking, `Tracking ${percent(progress)}`);
       notes.failed.hidden = step !== 'failed';
-      notes.failed.title = reason;
       this.place(tile);
     }
   }
@@ -138,10 +136,7 @@ export class Stage {
       Number.parseFloat(frame.style.width),
       Number.parseFloat(frame.style.height),
     ];
-    const ratio = sizeCanvas(outline, width, height);
-    const c = context2d(outline);
-    c.setTransform(ratio, 0, 0, ratio, 0, 0);
-    c.clearRect(0, 0, width, height);
+    const c = clearCanvas(outline, width, height);
     if (!shown) return;
     const { points } = shown;
     const { outline: pairs } = speaker.tracking;

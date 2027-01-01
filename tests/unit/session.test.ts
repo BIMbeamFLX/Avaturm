@@ -13,8 +13,10 @@ const player = vi.hoisted(() => ({
   setVolume: vi.fn(),
 }));
 const openSpeaker = vi.hoisted(() => vi.fn());
+const exportAudio = vi.hoisted(() => vi.fn());
 vi.mock('../../src/audio/player', () => ({ Player: { create: async () => player } }));
 vi.mock('../../src/studio/speaker', () => ({ Speaker: { open: openSpeaker } }));
+vi.mock('../../src/studio/save', () => ({ exportAudio, fileName: () => 'a.wav' }));
 
 const { Session } = await import('../../src/studio/session');
 
@@ -126,12 +128,27 @@ describe('two speakers', () => {
     expect(session.tracked).toBeNull();
   });
 
-  it('warns before work is lost, and only then', () => {
+  it('warns before work is lost, and only then', async () => {
     expect(session.unsaved).toBe(true);
     set(first, { step: 'failed' });
     set(second, { step: 'done' });
     expect(session.unsaved).toBe(true);
     set(second, { saved: true });
     expect(session.unsaved).toBe(false);
+
+    const running = Promise.withResolvers<void>();
+    exportAudio.mockReturnValueOnce(running.promise);
+    const exported = session.exportAudio();
+    expect(session.unsaved).toBe(true);
+    running.resolve();
+    await exported;
+    expect(session.unsaved).toBe(false);
+  });
+
+  it('starts nobody later than a day into the episode', () => {
+    session.setOffset(first, 1e9);
+    expect(first.offset).toBe(86_400);
+    session.setOffset(first, -3);
+    expect(first.offset).toBe(0);
   });
 });

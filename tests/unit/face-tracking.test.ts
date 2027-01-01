@@ -96,6 +96,8 @@ describe('FaceTracking', () => {
 
   it('stops everything when one stretch has failed three times', async () => {
     const tracking = new FaceTracking(file, 600);
+    const reasons: string[] = [];
+    tracking.onfail = (reason) => reasons.push(reason);
     const ends = [tracking.trackNext(), tracking.trackNext()];
     for (const i of [1, 2, 3]) {
       expect(tracking.step).toBe('running');
@@ -105,6 +107,7 @@ describe('FaceTracking', () => {
     await Promise.all(ends);
     expect(FakeWorker.all).toHaveLength(4);
     expect([tracking.step, tracking.reason]).toEqual(['failed', 'Broken file.']);
+    expect(reasons).toEqual(['Broken file.']);
     expect(FakeWorker.all.every((w) => w.terminated)).toBe(true);
     expect(tracking.begun).toBe(Infinity);
   });
