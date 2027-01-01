@@ -101,7 +101,7 @@ Tested with the automated tests in this repository:
 
 | | Windows 11 | Linux (Ubuntu 24.04 in WSL) |
 |---|---|---|
-| Chromium | 161 | 153 |
+| Chromium | 161 | 161 |
 | Firefox | 162 | 162 |
 
 Chrome and Edge are Chromium browsers.
