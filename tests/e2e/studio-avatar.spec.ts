@@ -73,7 +73,7 @@ async function lookAt(page: Page, time: number): Promise<void> {
 /** A point of the video in the first tile. The face is drawn in its middle, later right of it. */
 const videoAt = (page: Page, x: number, y: number) =>
   page
-    .locator('.frame canvas:not(.outline)')
+    .locator('#seats .frame canvas:not(.outline)')
     .first()
     .evaluate(
       (canvas: HTMLCanvasElement, [x, y]) => {
@@ -98,10 +98,10 @@ test('the avatar does what the recording does, when it is heard', async ({
   await openStudio(page, [await makeRecording(context, 'anna.webm')]);
   await waitUntilTracked(page);
   await page.keyboard.press('a');
-  const seat = page.locator('.seat');
+  const seat = page.locator('#seats .seat');
   await expect(seat).toHaveAttribute('data-shows', 'avatar');
   await expect(page.locator('.puppet')).toBeVisible();
-  await expect(page.locator('.frame')).toBeHidden();
+  await expect(page.locator('#seats .frame')).toBeHidden();
   await expect(page.locator('#lines')).toBeHidden();
   await watchAvatar(page);
 
@@ -162,7 +162,7 @@ test('the video goes on until the avatar is there, and the avatar until the vide
     score.click({ position: { x: 14 + (width - 28) * (time / CLIP_SECONDS), y: 10 } });
   const show = (name: string) =>
     page.locator('#views').getByRole('button', { name, exact: true });
-  const seat = page.locator('.seat');
+  const seat = page.locator('#seats .seat');
   await jump(2.6);
   await expect.poll(isSkin).toBe(false);
   await jump(1.5);
@@ -180,18 +180,19 @@ test('the video goes on until the avatar is there, and the avatar until the vide
   // When the video is seen again, it has the picture of this moment already.
   await jump(0.5);
   const atSwitch = page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>('.frame canvas:not(.outline)')!;
+    const seat = document.querySelector('#seats .seat')!;
+    const canvas = seat.querySelector<HTMLCanvasElement>('.frame canvas:not(.outline)')!;
     const { promise, resolve } = Promise.withResolvers<number[]>();
     new MutationObserver(() => {
       resolve([...canvas.getContext('2d')!.getImageData(240, 260, 1, 1).data]);
-    }).observe(document.querySelector('.seat')!, { attributeFilter: ['data-shows'] });
+    }).observe(seat, { attributeFilter: ['data-shows'] });
     return promise;
   });
   await show('Video').click();
   const [r, , b] = await atSwitch;
   expect(r).toBeGreaterThan(b! + 20);
   await expect(seat).toHaveAttribute('data-shows', 'video');
-  await expect(page.locator('.frame')).toBeVisible();
+  await expect(page.locator('#seats .frame')).toBeVisible();
 
   // Behind the avatar it rests, also after 2 s. Nobody has to decode what nobody sees.
   await show('Avatar').click();
@@ -209,7 +210,7 @@ test('a speaker gets an avatar from a file, or hears why it does not fit', async
   await openStudio(page, [anna, { ...anna, name: 'ben.webm' }]);
   await page.locator('#tab-face').click();
   const good = await readFile('public/models/test-avatar.glb');
-  const seats = page.locator('.seat');
+  const seats = page.locator('#seats .seat');
   const problem = page.locator('#glb-problem');
 
   const broken = editGlb(good, (gltf) => {
@@ -285,5 +286,5 @@ test('says so when the browser cannot draw avatars', async ({ page, context }) =
   await page.keyboard.press('a');
   await expect(page.locator('#messages')).toContainText('The avatars cannot be shown.');
   await expect(page.locator('#views [data-show="video"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.frame')).toBeVisible();
+  await expect(page.locator('#seats .frame')).toBeVisible();
 });
