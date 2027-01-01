@@ -66,11 +66,10 @@ export class Puppet {
   private async make(file: File | null): Promise<void> {
     // three.js is large, and not everybody looks at avatars.
     const { Avatar } = await import('../avatar/avatar');
-    const data = await file?.arrayBuffer();
     if (this.closed) return;
     this.avatar ??= new Avatar(this.canvas);
     this.avatar.colour = this.tint;
-    await this.avatar.load(data);
+    await this.avatar.load(file ?? undefined);
     this.file = file;
     this.ready = true;
   }
