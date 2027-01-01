@@ -1,16 +1,31 @@
+<div align="center">
+
+<img src="public/icon.svg" width="96" height="96" alt="">
+
 # Avaturm
 
-A podcast studio in the browser. It reads webcam recordings, tracks every face for a 3D avatar and
-changes the voices. Live, it shows your webcam beside an avatar that does what you do. Everything
-runs on your computer: no backend, no uploads, no request to any other server.
+**Your podcast, played by avatars.**
 
-![The studio with three speakers](docs/studio.webp)
+A studio in the browser. It reads the faces from a webcam or from videos,<br>
+moves 3D avatars with them and changes the voices. Nothing leaves your computer.
 
-*The people in this picture are drawn, not filmed.*
+[Run it](#run-it) ·
+[Go live](#go-live) ·
+[Recordings](#work-with-recordings) ·
+[Your own avatar](#your-own-avatar) ·
+[Limits](#limits) ·
+[How it works](#how-it-works)
 
-![The same speakers as avatars](docs/avatars.webp)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/live-still.webp">
+  <img src="docs/live.webp" width="100%" alt="A person talks at a webcam on the left. The avatar on the right moves head and mouth as they do.">
+</picture>
 
-## What works
+<sub>Live in Chromium, at true speed. The person is drawn, and so is everybody else on this page.</sub>
+
+</div>
+
+## What it does
 
 - **Live.** Your webcam on the left, a 3D avatar on the right that moves head and face as you do, at
   the same time. [What it has to do](docs/live-mode.md) is written down.
@@ -18,7 +33,7 @@ runs on your computer: no backend, no uploads, no request to any other server.
 - **Face tracking.** 51 blendshape weights and the head pose for every frame, shown live and saved
   as one [track file](docs/track-format.md) per speaker.
 - **Avatars.** Every speaker has a 3D avatar that does what the face in the recording does, in sync
-  with the voice. It can be one of your own: [what it needs](docs/avatar-contract.md) is written down.
+  with the voice. It can be [one of your own](#your-own-avatar).
 - **Voices.** Pitch, formants, robot, radio, room and level for every speaker, with eight presets.
   You hear the change while you move a fader.
 - **Audio export.** The whole episode with the changed voices as one WAV file at 48 kHz, in sync
@@ -27,11 +42,22 @@ runs on your computer: no backend, no uploads, no request to any other server.
 Not there yet: the video export and the show file. They are milestones 3 to 5 in
 [START_PROMPT.md](START_PROMPT.md).
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/studio-still.webp">
+  <img src="docs/studio.webp" width="100%" alt="The studio with three speakers. First it shows their videos, then their avatars, and the talk goes on.">
+</picture>
+
+| Every face is found | 51 values for every picture | Voices you can change |
+|:---:|:---:|:---:|
+| ![White lines lie on the face of a speaker](docs/face.webp) | ![How far brows, eyes and cheeks are moved, and how the head is turned](docs/values.webp) | ![Eight presets, and six faders from pitch to level](docs/voice.webp) |
+
 ## Run it
 
-You need Node 22.12 or newer.
+You need [Node](https://nodejs.org) 22.12 or newer, and Chrome, Edge or Firefox on Windows or Linux.
 
 ```bash
+git clone https://github.com/BIMbeamFLX/Avaturm.git
+cd Avaturm
 npm install
 npm run dev
 ```
@@ -39,14 +65,12 @@ npm run dev
 Open the address it prints. Press **Go live with your webcam**, or drop recordings onto the page:
 tracking starts by itself.
 
+![The first page: a table with four microphones and the two ways to start](docs/start.webp)
+
 `npm run build` writes the app to `dist/`, plain files for any web server. `npm run preview` serves
 them.
 
 ## Go live
-
-![The webcam on the left, the avatar on the right](docs/live.webp)
-
-*The person in this picture is drawn, too.*
 
 With recordings open, press **Webcam** at the top. Allow the webcam when the browser asks. It is on as
 long as the red sign in this view says **On air**, also while the page is hidden. **Stop the webcam**
@@ -75,10 +99,9 @@ Hold **Hold to hear the original** to compare a changed voice with its recording
 fader for its neutral value. On the timeline, drag to move the playhead, turn the wheel to scroll
 and hold Ctrl while you turn it to zoom.
 
-To give the selected speaker another avatar, press **Load GLB** under **Face**. If a file does not
-fit, the app says what is missing. Avatars move without the trembling of the tracker and bridge gaps
-of up to half a second. In a longer one they go to rest until the face is back. The track file that
-you save has the values as they were measured.
+Avatars move without the trembling of the tracker and bridge gaps of up to half a second. In a longer
+one they go to rest until the face is back. The track file that you save has the values as they were
+measured.
 
 Chromium browsers ask where the WAV file should go and write straight to that place. Firefox writes
 it to its private storage first and then hands it over as a download. That copy is deleted the next
@@ -87,7 +110,19 @@ time Avaturm is opened at the same address.
 Nothing else is kept. Save the face tracks and export the audio before you close the page. The
 tracks are one file per speaker: if the browser asks whether it may download several, allow it.
 
+## Your own avatar
+
+Select a speaker and press **Load GLB** under **Face**. The file needs 51 shape keys with the names
+that ARKit has given them, and one bone named `Head`. The [avatar contract](docs/avatar-contract.md)
+lists them all. If something is missing, the app says what.
+
 ## Limits
+
+**Hardly tried with real people yet.** Live has followed one real person so far, and recordings of
+real people have not been tried. All tests use drawn faces and computer voices.
+
+<details>
+<summary><b>More limits, with numbers from a laptop</b></summary>
 
 - **Live needs a computer that is not busy.** On a laptop with an i9-13900HX the avatar followed every
   picture of a drawn face, 30 per second in Chromium and 23 in Firefox, 26 milliseconds after the
@@ -118,7 +153,8 @@ tracks are one file per speaker: if the browser asks whether it may download sev
   damage, and Firefox covers up damaged AAC by itself.
 - **One microphone per person.** Two voices in one recording sound rough when they are changed, and
   a strong echo gets lost.
-- **Not tried with real people yet.** All tests use drawn faces and computer voices.
+
+</details>
 
 ## Browsers
 
@@ -129,7 +165,10 @@ Tested with the automated tests in this repository:
 | Chromium | 161 | 161 |
 | Firefox | 162 | 162 |
 
-Chrome and Edge are Chromium browsers.
+Chrome and Edge are Chromium browsers. macOS has not been tried.
+
+<details>
+<summary><b>Formats, and what is different in Firefox</b></summary>
 
 What a recording may contain depends on the browser. H.264, VP9, AV1, AAC, Opus and MP3 worked in
 all of them, with one exception: Firefox on Linux could not read H.264 on a system without FFmpeg.
@@ -144,6 +183,8 @@ Before version 164, Firefox on Linux can freeze a page that asks how late the so
 Mozilla's bug 2087988, and [the change that fixes it](https://github.com/mozilla-firefox/firefox/commit/2d01fc66951978aa411098070105429be18f62fd)
 tells the cause. In those versions Avaturm does not ask and assumes 40 milliseconds. With Bluetooth
 headphones, the lips are then ahead of the voice while you listen. What you save is not affected.
+
+</details>
 
 ## Nothing leaves your computer
 
@@ -167,6 +208,17 @@ Keep footage in `input/`, tracks in `tracks/` and exports in `output/`. Git igno
 the usual video, sound and track files wherever they lie.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    webcam([Webcam]) --> tracker
+    videos([Videos]) --> tracker[Face tracker]
+    videos --> voice[Voice changer and mixer]
+    tracker -- "51 values, head pose" --> avatar[Avatar]
+    avatar --> screen([Screen])
+    voice --> sound([Sound, WAV file])
+    voice -. "sets the time" .-> avatar
+```
 
 Workers read every recording, so the page stays smooth: once for the faces, once for the loudness on
 the timeline, and while it plays once for the sound and once for the pictures. Recordings from
@@ -197,7 +249,9 @@ npm run test:e2e                          # builds the app and uses it in both b
 
 The browser tests make their own recordings: drawn faces and humming voices, no real people.
 
-## Licences
+## Licence
+
+Avaturm is open source under the [MIT licence](LICENSE).
 
 All parts that are shipped allow commercial use. Their licences are in
 [`public/licenses.txt`](public/licenses.txt), which is part of the app.
