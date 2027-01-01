@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 
 /** Only our own origin. The browser itself blocks anything else. */
-const csp = (dev: boolean) =>
+export const csp = (dev: boolean) =>
   [
     "default-src 'none'",
     "script-src 'self' 'wasm-unsafe-eval'",
