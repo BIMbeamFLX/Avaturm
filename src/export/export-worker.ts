@@ -46,12 +46,13 @@ const BATCH = 375 * BLOCK;
 
 const post = (message: ExportMessage, transfer: Transferable[] = []) =>
   self.postMessage(message, { transfer });
+const fail = (message: string) => post({ type: 'error', message });
 
 self.onmessage = ({ data }: MessageEvent<ExportJob>) => {
   run(data).catch((e: unknown) => {
     const { name, message } = e instanceof Error ? e : new Error(String(e));
     const isFull = name === 'QuotaExceededError';
-    post({ type: 'error', message: isFull ? 'There is not enough room for the file.' : message });
+    fail(isFull ? 'There is not enough room for the file.' : message);
   });
 };
 
@@ -111,7 +112,8 @@ async function openFile(handle: FileSystemFileHandle): Promise<FileSystemWritabl
 
 async function run({ kind, voices, scene, length, handle }: ExportJob): Promise<void> {
   // three.js is large, and a WAV file does not need it.
-  const shown = scene && (await (await import('./scene')).openScene(scene));
+  const onlost = () => fail('The browser lost its graphics driver.');
+  const shown = scene && (await (await import('./scene')).openScene(scene, onlost));
   const file = handle && (await openFile(handle));
   // Mediabunny closes what it writes to, also when the last part of an export has failed. So it gets
   // a stream that it may close.

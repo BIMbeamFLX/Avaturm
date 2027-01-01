@@ -359,15 +359,19 @@ test('says what went wrong, and works again', async ({ page, context }) => {
   await fails('The avatar of Anna cannot be used. It could not be loaded (404).');
   await page.unroute('**/test-avatar.glb');
 
+  // When the graphics process crashes, the encoder does not answer any more, and then the picture is gone.
   await prepareWorker(page, () => {
     const draw = WebGL2RenderingContext.prototype.drawElements;
     let count = 0;
     WebGL2RenderingContext.prototype.drawElements = function (...args) {
-      if (++count === 200) this.getExtension('WEBGL_lose_context')!.loseContext();
       draw.apply(this, args);
+      if (++count !== 200) return;
+      VideoEncoder.prototype.encode = () => {};
+      Object.defineProperty(VideoEncoder.prototype, 'encodeQueueSize', { value: 9 });
+      setTimeout(() => this.getExtension('WEBGL_lose_context')!.loseContext(), 1000);
     };
   });
-  await fails('The browser lost the graphics card.');
+  await fails('The browser lost its graphics driver.');
   await page.unroute('**/export-worker-*.js');
 
   const makeRoom = await fillDisk(page);

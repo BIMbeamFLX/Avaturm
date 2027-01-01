@@ -20,8 +20,11 @@ export interface SceneJob extends Still {
   cast: (Actor & { box: Box })[];
 }
 
-/** Everything that is seen. `draw` puts a moment of the episode on the canvas. */
-export async function openScene({ back, front, cast }: SceneJob) {
+/**
+ * Everything that is seen. `draw` puts a moment of the episode on the canvas. `onlost` is called when
+ * the graphics driver is gone: three.js and the encoder would not say so.
+ */
+export async function openScene({ back, front, cast }: SceneJob, onlost: () => void) {
   const { width, height } = back;
   const actors = await Promise.all(
     cast.map(async ({ name, box, avatar, colour, track: batches, offset }) => {
@@ -36,6 +39,7 @@ export async function openScene({ back, front, cast }: SceneJob) {
     }),
   );
   const glass = new OffscreenCanvas(width, height);
+  glass.addEventListener('webglcontextlost', onlost);
   const renderer = new WebGLRenderer({ canvas: glass, alpha: true, antialias: true });
   renderer.setSize(width, height, false);
   renderer.setScissorTest(true);
@@ -51,10 +55,6 @@ export async function openScene({ back, front, cast }: SceneJob) {
       renderer.setViewport(...place);
       renderer.setScissor(...place);
       renderer.render(figure.scene, figure.camera);
-    }
-    // three.js would go on without a word, and the avatars would be missing.
-    if (renderer.getContext().isContextLost()) {
-      throw new Error('The browser lost the graphics card.');
     }
     for (const layer of [back, glass, front]) picture.drawImage(layer, 0, 0);
   };

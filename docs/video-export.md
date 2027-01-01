@@ -110,8 +110,8 @@ press.
   rest, which is 8 MB per speaker and hour.*
 - **V20** Sound and pictures must be handed over in turns, one second each, and every step awaited. *The
   file keeps in memory what one of them is ahead.*
-- **V21** When the browser takes the graphics card away, the export must fail. *three.js would go on and
-  write pictures without avatars.*
+- **V21** When the browser loses the graphics driver, the export must fail. *three.js would go on and
+  write pictures without avatars, and the encoder can wait for ever.*
 
 ## Saving and cancelling
 
@@ -134,7 +134,7 @@ press.
 | Nothing of V7 can be encoded | `The export failed. This browser cannot make videos. Use a current Chrome, Edge or Firefox.` |
 | A name with `.mp4` where V7 finds no MP4 | `The export failed. This browser cannot make MP4 files. Choose a name that ends in .webm.` |
 | Dialog closed, or cancelled | none |
-| V21 | `The export failed. The browser lost the graphics card.` |
+| V21 | `The export failed. The browser lost its graphics driver.` |
 | Avatar damaged or gone | `The export failed. The avatar of <name> cannot be used. <reason>` |
 | Disk full | `The export failed. There is not enough room for the file.` |
 | V24 | `The export failed. The file cannot be replaced. Close it in other programs first.` |
@@ -169,7 +169,7 @@ otherwise.
 | *goes to the place that was chosen…*, Chromium: the kinds in the dialog, WebM and MP4 by the ending, a place that is taken, an encoder that fails at the very end | V2, V7, V8, V22 to V24 |
 | *can be cancelled…*: also after a recording was added and everybody was taken off the table. The locks and the constant | V3, V18, V23 |
 | *makes no MP4…*, Chromium, and *says so when the browser cannot make videos* | V7, V8 |
-| *says what went wrong, and works again*: avatar gone, graphics card lost, disk full, then a whole video. Its copy is gone with the next visit | V21, V22, V26, V28 |
+| *says what went wrong, and works again*: avatar gone, graphics driver lost, disk full, then a whole video. Its copy is gone with the next visit | V21, V22, V26, V28 |
 | `tests/e2e/avatar.spec.ts`: light, frame and edges, in the page | V14 |
 | `tests/e2e/offline.spec.ts` | V27 |
 | The measurement above | V9, V20 |
