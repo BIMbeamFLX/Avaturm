@@ -86,6 +86,11 @@ describe('a recording without an index', () => {
     expect(await open(indexed).input.computeDuration()).toBeCloseTo(SECONDS, 3);
   });
 
+  it('ends where somebody has put a second one behind it', async () => {
+    const [one, two] = [await withIndex(fileOf(live)), await withIndex(fileOf(live, live))];
+    expect(two.size - one.size).toBe(live.length);
+  });
+
   it('can be damaged', async () => {
     const damaged = live.slice().fill(0, live.length / 2, live.length / 2 + 50000);
     const indexed = await withIndex(fileOf(damaged));

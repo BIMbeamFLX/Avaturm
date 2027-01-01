@@ -7,8 +7,11 @@ const TRACK_NUMBER = 0xd7;
 const CLUSTER = 0x1f43b675;
 const CLUSTER_TIME = 0xe7;
 const INDEX = 0x1c53bb6b;
-/** The scan looks inside these. All others are passed over. */
-const OPENED = [SEGMENT, TRACKS, TRACK, CLUSTER];
+/**
+ * The scan looks inside these. All others are passed over, also a second recording that somebody
+ * has put behind the first one: nobody reads it.
+ */
+const OPENED = [TRACKS, TRACK, CLUSTER];
 
 /** Bytes that are read at once. */
 const CHUNK = 2 ** 22;
