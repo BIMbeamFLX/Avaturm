@@ -1,7 +1,10 @@
 import type { ExportJob, ExportMessage } from '../audio/export-worker';
 
-/** Chromium only, so TypeScript does not know it. */
+/** Chromium only, so TypeScript does not know them. */
 declare global {
+  interface FileSystemFileHandle {
+    remove?: () => Promise<void>;
+  }
   interface Window {
     showSaveFilePicker?: (options: {
       suggestedName: string;
@@ -44,7 +47,13 @@ export async function exportAudio(
       suggestedName: name,
       types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }],
     });
-    await runExport({ ...job, handle }, signal, onprogress);
+    try {
+      await runExport({ ...job, handle }, signal, onprogress);
+    } catch (e) {
+      // The dialog has created the file already. Nobody should take it for the episode.
+      await handle.remove?.().catch(() => {});
+      throw e;
+    }
     return;
   }
   const handle = await temporaryFile();

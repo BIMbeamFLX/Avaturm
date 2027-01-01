@@ -268,6 +268,8 @@ export class Session {
       this.speakers.map((s) => s.offset),
       this.duration,
     );
+    // The player may have stopped at the end in the meantime, or it has just been opened.
+    if (this.playing) void this.ready?.play();
   }
 
   /** Give the player the current files. Runs one after the other. */
@@ -277,16 +279,18 @@ export class Session {
         this.player ??= Player.create();
         const player = await this.player;
         player.onstatus = (status) => this.follow(status);
-        await player.open(this.speakers.map((s) => s.file));
+        const files = this.speakers.map((s) => s.file);
+        for (const index of await player.open(files)) {
+          this.onmessage(`${files[index]!.name} cannot be read any more. Add it again.`);
+        }
         // Somebody may have jumped or pressed Play before the player was ready.
         const { time } = this;
         this.ready = player;
         player.setVolume(this.volume);
         this.updateChannels();
+        if (this.speakers.length === 0) this.playing = false;
         // The pictures stay as they are: they may still follow their trackers.
         this.seekSound(time);
-        if (this.speakers.length === 0) this.playing = false;
-        if (this.playing) await player.play();
       } catch (e) {
         this.onmessage(`Sound does not work. ${e instanceof Error ? e.message : String(e)}`);
       }

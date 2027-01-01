@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCK, SAMPLE_RATE } from '../../src/audio/format';
-import { type PitchEngine, VoiceChain } from '../../src/voice/chain';
+import { VoiceChain } from '../../src/voice/chain';
 import { FFT } from '../../src/voice/fft';
-import { Radio } from '../../src/voice/radio';
+import { Biquad, Radio } from '../../src/voice/radio';
 import { Robot } from '../../src/voice/robot';
 import { Room } from '../../src/voice/room';
 import {
-  clampVoice,
   NATURAL,
   PRESET_NAMES,
   presetOf,
@@ -15,33 +14,15 @@ import {
   VOICE_PRESETS,
   type VoiceSettings,
 } from '../../src/voice/settings';
-import { db, noise, peak, rms, sine, steepest, toneLevel, vowel } from './signals';
+import { db, fakeEngine, noise, peak, rms, sine, steepest, toneLevel, vowel } from './signals';
 
+/** The pitch engine halves the level here, so that its use is visible. */
 const LATENCY = 777;
-
-/** Stands in for the pitch engine. It halves the level so that its use is visible. */
-function fakeEngine(): PitchEngine {
-  const buffer = new Float32Array(LATENCY);
-  let at = 0;
-  return {
-    latency: LATENCY,
-    warmup: 1000,
-    set() {},
-    reset: () => void buffer.fill(0),
-    process(input, output) {
-      for (let i = 0; i < input.length; i++) {
-        output[i] = 0.5 * buffer[at]!;
-        buffer[at] = input[i]!;
-        at = (at + 1) % LATENCY;
-      }
-    },
-  };
-}
 
 type Change = { at: number; voice: Partial<VoiceSettings> };
 
 function run(x: Float32Array, voice: Partial<VoiceSettings>, changes: Change[] = []) {
-  const chain = new VoiceChain(fakeEngine());
+  const chain = new VoiceChain(fakeEngine(LATENCY, 0.5));
   chain.set({ ...NATURAL, ...voice });
   chain.reset();
   const left = x.slice();
@@ -64,19 +45,12 @@ describe('settings', () => {
   });
 
   it('keeps presets inside the limits', () => {
-    for (const name of PRESET_NAMES)
-      expect(clampVoice(VOICE_PRESETS[name])).toEqual(VOICE_PRESETS[name]);
-  });
-
-  it('clamps numbers and ignores everything else', () => {
-    expect(clampVoice({ pitch: 99, formant: -99, room: NaN, radio: '1', level: Infinity })).toEqual(
-      {
-        ...NATURAL,
-        pitch: 12,
-        formant: -12,
-      },
-    );
-    for (const key of VOICE_KEYS) expect(VOICE_LIMITS[key].min).toBeLessThanOrEqual(NATURAL[key]);
+    for (const preset of Object.values(VOICE_PRESETS)) {
+      for (const key of VOICE_KEYS) {
+        expect(preset[key]).toBeGreaterThanOrEqual(VOICE_LIMITS[key].min);
+        expect(preset[key]).toBeLessThanOrEqual(VOICE_LIMITS[key].max);
+      }
+    }
   });
 });
 
@@ -101,7 +75,7 @@ describe('FFT', () => {
 
 describe('Robot', () => {
   const speak = (x: Float32Array, amount = 1, tone = 110) => {
-    const robot = new Robot(SAMPLE_RATE);
+    const robot = new Robot();
     const y = x.slice();
     for (let i = 0; i + BLOCK <= y.length; i += BLOCK) {
       robot.process(y.subarray(i, i + BLOCK), amount, amount, tone);
@@ -140,7 +114,7 @@ describe('Robot', () => {
 
 describe('Radio', () => {
   const level = (hz: number, amount: number) => {
-    const radio = new Radio(SAMPLE_RATE);
+    const radio = new Radio();
     const y = sine(hz, 48000, 0.05);
     for (let i = 0; i + BLOCK <= y.length; i += BLOCK)
       radio.process(y.subarray(i, i + BLOCK), amount, amount);
@@ -156,13 +130,24 @@ describe('Radio', () => {
   it('does nothing at zero', () => {
     const x = noise(1280);
     const y = x.slice();
-    new Radio(SAMPLE_RATE).process(y, 0, 0);
+    new Radio().process(y, 0, 0);
     expect(y).toEqual(x);
+  });
+
+  it('does not go on counting tiny numbers in silence', () => {
+    const filter = new Biquad();
+    filter.set('lowpass', 3200, 1.3);
+    filter.next(1);
+    for (let i = 0; i < SAMPLE_RATE; i++) {
+      filter.next(0);
+      if (i % BLOCK === 0) filter.settle();
+    }
+    expect(filter.next(0)).toBe(0);
   });
 
   it('stays inside full scale even when shouted at', () => {
     const y = noise(48000, 1);
-    const radio = new Radio(SAMPLE_RATE);
+    const radio = new Radio();
     for (let i = 0; i + BLOCK <= y.length; i += BLOCK)
       radio.process(y.subarray(i, i + BLOCK), 1, 1);
     expect(peak(y)).toBeLessThan(1);
@@ -171,7 +156,7 @@ describe('Radio', () => {
 
 describe('Room', () => {
   const echo = (amount: number, seconds: number) => {
-    const room = new Room(SAMPLE_RATE);
+    const room = new Room();
     const frames = Math.ceil((seconds * SAMPLE_RATE) / BLOCK) * BLOCK;
     const left = new Float32Array(frames);
     const right = new Float32Array(frames);

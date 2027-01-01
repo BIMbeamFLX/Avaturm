@@ -1,42 +1,32 @@
-interface Chunk {
-  start: number;
-  left: Float32Array;
-  right: Float32Array;
-}
+import type { PcmChunk } from './timeline';
 
 /**
  * Decoded audio of one speaker around the playhead. Positions are frames since the start of the
  * file, so a late start or a hole in the file is silence, never a shift.
  */
 export class PcmQueue {
-  private chunks: Chunk[] = [];
-  private until = 0;
-  private finished = false;
-
   /** Frames up to here have arrived. */
-  get bufferedUntil(): number {
-    return this.finished ? Infinity : this.until;
-  }
+  until = 0;
+  private chunks: PcmChunk[] = [];
 
   /** Forget everything. The next chunk covers `from`. */
   restart(from: number): void {
     this.chunks = [];
     this.until = from;
-    this.finished = false;
   }
 
-  push(start: number, left: Float32Array, right: Float32Array): void {
-    this.chunks.push({ start, left, right });
-    this.until = Math.max(this.until, start + left.length);
+  push(chunk: PcmChunk): void {
+    this.chunks.push(chunk);
+    this.until = Math.max(this.until, chunk.start + chunk.left.length);
   }
 
   /** No more audio will come. Whatever is missing is silence. */
   finish(): void {
-    this.finished = true;
+    this.until = Infinity;
   }
 
   has(end: number): boolean {
-    return end <= 0 || end <= this.bufferedUntil;
+    return end <= 0 || end <= this.until;
   }
 
   /** Fill both outputs with the frames from `start` on and forget what lies before them. */

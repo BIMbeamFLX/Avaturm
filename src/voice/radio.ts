@@ -1,3 +1,5 @@
+import { SAMPLE_RATE } from '../audio/format';
+
 /** Second-order filter after the Audio EQ Cookbook (Robert Bristow-Johnson). */
 export class Biquad {
   private b0 = 1;
@@ -8,10 +10,8 @@ export class Biquad {
   private z1 = 0;
   private z2 = 0;
 
-  constructor(private readonly sampleRate: number) {}
-
   set(type: 'highpass' | 'lowpass' | 'peak', hz: number, q: number, db = 0): void {
-    const w = (2 * Math.PI * Math.min(hz, 0.45 * this.sampleRate)) / this.sampleRate;
+    const w = (2 * Math.PI * hz) / SAMPLE_RATE;
     const cos = Math.cos(w);
     const alpha = Math.sin(w) / (2 * q);
     const a = 10 ** (db / 40);
@@ -37,6 +37,11 @@ export class Biquad {
     this.z2 = 0;
   }
 
+  /** Forget a sound that has died away. The rest of it would be denormal numbers, which are slow. */
+  settle(): void {
+    if (Math.abs(this.z1) < 1e-20 && Math.abs(this.z2) < 1e-20) this.reset();
+  }
+
   next(x: number): number {
     const y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
@@ -47,25 +52,19 @@ export class Biquad {
 
 /** The filters move in steps this small, or the change would crackle. */
 const STEP = 16;
-/** Below this amount the untouched voice is faded out. */
+/** Up to this amount, some of the untouched voice is mixed in. */
 const MIXED_UNTIL = 0.2;
 
-/** Narrow band with a little drive. The amount moves the filters, it does not mix two signals. */
+/** Narrow band with a little drive. The amount moves the filters. */
 export class Radio {
-  private readonly low: [Biquad, Biquad];
-  private readonly high: [Biquad, Biquad];
-  private readonly presence: Biquad;
+  private readonly low = [new Biquad(), new Biquad()] as const;
+  private readonly high = [new Biquad(), new Biquad()] as const;
+  private readonly presence = new Biquad();
+  private readonly filters = [...this.low, ...this.high, this.presence];
   private tunedTo = -1;
 
-  constructor(sampleRate: number) {
-    const biquad = () => new Biquad(sampleRate);
-    this.low = [biquad(), biquad()];
-    this.high = [biquad(), biquad()];
-    this.presence = biquad();
-  }
-
   reset(): void {
-    for (const filter of [...this.low, ...this.high, this.presence]) filter.reset();
+    for (const filter of this.filters) filter.reset();
   }
 
   /** In place, without latency, while the amount (0..1) moves from one value to the other. */
@@ -88,6 +87,7 @@ export class Radio {
         io[i] = x + mix * (y - x);
       }
     }
+    for (const filter of this.filters) filter.settle();
   }
 
   private tune(amount: number): void {

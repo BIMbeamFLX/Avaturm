@@ -1,10 +1,12 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChannelSettings } from '../../src/audio/mixer';
 import type { Speaker } from '../../src/studio/speaker';
+import { NATURAL } from '../../src/voice/settings';
 
 const player = vi.hoisted(() => ({
   time: 0,
-  open: vi.fn(async () => {}),
-  channels: vi.fn(),
+  open: vi.fn(async (): Promise<number[]> => []),
+  channels: vi.fn((_: ChannelSettings[]) => {}),
   seek: vi.fn(),
   play: vi.fn(async () => {}),
   pause: vi.fn(),
@@ -16,46 +18,120 @@ vi.mock('../../src/studio/speaker', () => ({ Speaker: { open: openSpeaker } }));
 
 const { Session } = await import('../../src/studio/session');
 
-const file = (name: string) => new File([], name);
-const speaker = () =>
+const speaker = (file: File) =>
   ({
+    file,
+    name: file.name,
     offset: 0,
     duration: 10,
     hasSound: true,
-    tracking: { begun: Number.POSITIVE_INFINITY },
+    muted: false,
+    solo: false,
+    voice: { ...NATURAL },
+    tracking: { step: 'running', progress: 0, saved: false, begun: Number.POSITIVE_INFINITY },
     seek() {},
+    close() {},
   }) as unknown as Speaker;
+const anna = new File([], 'anna.mp4');
+const jonas = new File([], 'jonas.mp4');
 
-beforeEach(() => vi.clearAllMocks());
+let session: InstanceType<typeof Session>;
 
-it('plays when Play is pressed before all files are open', async () => {
-  const session = new Session();
-  const second = Promise.withResolvers<Speaker>();
-  openSpeaker.mockResolvedValueOnce(speaker()).mockReturnValueOnce(second.promise);
-  const added = session.add([file('anna.mp4'), file('jonas.mp4')]);
-  await vi.waitFor(() => expect(session.speakers).toHaveLength(1));
-  await session.togglePlay();
-  expect(player.play).not.toHaveBeenCalled();
-
-  second.resolve(speaker());
-  await added;
-  await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+beforeEach(() => {
+  vi.clearAllMocks();
+  openSpeaker.mockImplementation(async (file: File) => speaker(file));
+  session = new Session();
 });
 
-it('keeps a jump that was made before the sound was ready', async () => {
-  const session = new Session();
-  openSpeaker.mockResolvedValueOnce(speaker());
-  await session.add([file('anna.mp4')]);
-  session.seek(5);
-  await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
-  expect(player.seek).toHaveBeenLastCalledWith(5, [0], 10);
+describe('opening files', () => {
+  it('plays when Play is pressed before all of them are there', async () => {
+    const second = Promise.withResolvers<Speaker>();
+    openSpeaker.mockResolvedValueOnce(speaker(anna)).mockReturnValueOnce(second.promise);
+    const added = session.add([anna, jonas]);
+    await vi.waitFor(() => expect(session.speakers).toHaveLength(1));
+    await session.togglePlay();
+    expect(player.play).not.toHaveBeenCalled();
+
+    second.resolve(speaker(jonas));
+    await added;
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+  });
+
+  it('keeps a jump that was made before the sound was ready', async () => {
+    await session.add([anna]);
+    session.seek(5);
+    await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
+    expect(player.seek).toHaveBeenLastCalledWith(5, [0], 10);
+  });
+
+  it('stays quiet when more of them arrive while nothing plays', async () => {
+    await session.add([anna]);
+    await session.add([jonas]);
+    await vi.waitFor(() => expect(player.seek).toHaveBeenCalledTimes(2));
+    expect(player.play).not.toHaveBeenCalled();
+  });
+
+  it('names a file that has gone in the meantime', async () => {
+    const messages: string[] = [];
+    session.onmessage = (text) => messages.push(text);
+    player.open.mockResolvedValueOnce([1]);
+    await session.add([anna, jonas]);
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0]).toContain('jonas.mp4');
+  });
 });
 
-it('stays quiet when more files arrive while nothing plays', async () => {
-  const session = new Session();
-  openSpeaker.mockResolvedValue(speaker());
-  await session.add([file('anna.mp4')]);
-  await session.add([file('jonas.mp4')]);
-  await vi.waitFor(() => expect(player.seek).toHaveBeenCalledTimes(2));
-  expect(player.play).not.toHaveBeenCalled();
+describe('two speakers', () => {
+  let first: Speaker;
+  let second: Speaker;
+  const heard = () => player.channels.mock.lastCall![0];
+  const set = ({ tracking }: Speaker, state: object) => Object.assign(tracking, state);
+
+  beforeEach(async () => {
+    await session.add([anna, jonas]);
+    [first, second] = session.speakers as [Speaker, Speaker];
+    await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
+  });
+
+  it('lets only solo speakers be heard, even muted ones', () => {
+    const audible = () => heard().map((channel) => channel.audible);
+    session.setMuted(second, true);
+    expect(audible()).toEqual([true, false]);
+    session.setSolo(second, true);
+    expect(audible()).toEqual([false, true]);
+    session.setSolo(second, false);
+    expect(audible()).toEqual([true, false]);
+  });
+
+  it('plays the original at its level while the button is held', () => {
+    session.setVoice(first, { pitch: -4, level: -6 });
+    session.bypass(first);
+    expect(heard()[0]!.voice).toEqual({ ...NATURAL, level: -6 });
+    session.bypass(null);
+    expect(heard()[0]!.voice).toEqual({ ...NATURAL, pitch: -4, level: -6 });
+  });
+
+  it('goes on playing after a jump, even if the player has just reached the end', async () => {
+    await session.togglePlay();
+    player.play.mockClear();
+    session.seek(3);
+    expect(player.play).toHaveBeenCalled();
+  });
+
+  it('leaves failed speakers out of the progress', () => {
+    set(first, { step: 'failed', progress: 0.1 });
+    set(second, { progress: 0.5 });
+    expect(session.tracked).toBe(0.5);
+    set(second, { step: 'done', progress: 1 });
+    expect(session.tracked).toBeNull();
+  });
+
+  it('warns before work is lost, and only then', () => {
+    expect(session.unsaved).toBe(true);
+    set(first, { step: 'failed' });
+    set(second, { step: 'done' });
+    expect(session.unsaved).toBe(true);
+    set(second, { saved: true });
+    expect(session.unsaved).toBe(false);
+  });
 });

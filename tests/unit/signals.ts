@@ -1,4 +1,24 @@
 import { SAMPLE_RATE } from '../../src/audio/format';
+import type { PitchEngine } from '../../src/voice/chain';
+
+/** Stands in for the pitch engine: a delay, which may also change the level to be seen. */
+export function fakeEngine(latency: number, level = 1): PitchEngine {
+  const buffer = new Float32Array(latency);
+  let at = 0;
+  return {
+    latency,
+    warmup: 1000,
+    set() {},
+    reset: () => void buffer.fill(0),
+    process(input, output) {
+      for (let i = 0; i < input.length; i++) {
+        output[i] = level * buffer[at]!;
+        buffer[at] = input[i]!;
+        at = (at + 1) % latency;
+      }
+    },
+  };
+}
 
 export function sine(hz: number, frames: number, level = 0.5, rate = SAMPLE_RATE): Float32Array {
   return Float32Array.from(

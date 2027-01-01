@@ -77,3 +77,29 @@ test('when sound runs out, it fades and comes back without a click', () => {
   expect(states.join(' ')).toMatch(/playing waiting.* playing/);
   expect(largestStep(sound)).toBeLessThan(1.5 * STEP);
 });
+
+test.each([1, 2, 3, 4, 5])('a jump back %i blocks before the end plays on', (before) => {
+  const processor = new create();
+  const send = (data: ToWorklet) => processor.port.onmessage({ data });
+  const next = () => processor.process([], [[new Float32Array(BLOCK), new Float32Array(BLOCK)]]);
+  const silence = new Float32Array(LENGTH);
+  const feed = {
+    onmessage: (_: { data: Feed }) => {},
+    postMessage(message: ToFeeder) {
+      if (message.type !== 'start') return;
+      const all = { start: 0, left: silence, right: silence };
+      feed.onmessage({ data: { epoch: message.epoch, index: 0, chunk: all } });
+      feed.onmessage({ data: { epoch: message.epoch, index: 0 } });
+    },
+  };
+  const jump = (epoch: number, position: number) =>
+    send({ type: 'seek', epoch, position, offsets: [0], length: LENGTH });
+  send({ type: 'open', speakers: 1, feed: feed as unknown as MessagePort });
+  send({ type: 'play', on: true });
+  jump(1, LENGTH - 10 * BLOCK);
+  while (reports.at(-1)?.state !== 'playing') next();
+  for (let block = 1; block < 10 - before; block++) next();
+  jump(2, 0);
+  for (let block = 0; block < 100; block++) next();
+  expect(reports.at(-1)).toMatchObject({ epoch: 2, state: 'playing' });
+});

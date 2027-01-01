@@ -4,28 +4,9 @@ import { Limiter } from '../../src/audio/limiter';
 import { Mixer } from '../../src/audio/mixer';
 import { PcmQueue } from '../../src/audio/pcm-queue';
 import { Resampler } from '../../src/audio/resampler';
-import { type PitchEngine, VoiceChain } from '../../src/voice/chain';
+import { VoiceChain } from '../../src/voice/chain';
 import { NATURAL } from '../../src/voice/settings';
-import { db, noise, peak, rms, sine, toneLevel } from './signals';
-
-/** Stands in for the pitch engine: only its latency matters here. */
-function delayEngine(latency: number): PitchEngine {
-  const buffer = new Float32Array(latency);
-  let at = 0;
-  return {
-    latency,
-    warmup: 1000,
-    set() {},
-    reset: () => void buffer.fill(0),
-    process(input, output) {
-      for (let i = 0; i < input.length; i++) {
-        output[i] = buffer[at]!;
-        buffer[at] = input[i]!;
-        at = (at + 1) % latency;
-      }
-    },
-  };
-}
+import { db, fakeEngine, noise, peak, rms, sine, steepest, toneLevel } from './signals';
 
 function resample(x: Float32Array, from: number, chunk: number): Float32Array {
   const resampler = new Resampler(from, SAMPLE_RATE);
@@ -130,8 +111,8 @@ describe('PcmQueue', () => {
 
   it('is silent before the start, in holes and after the end', () => {
     const queue = new PcmQueue();
-    queue.push(10, ones(10), ones(10, 2));
-    queue.push(30, ones(10, 3), ones(10, 4));
+    queue.push({ start: 10, left: ones(10), right: ones(10, 2) });
+    queue.push({ start: 30, left: ones(10, 3), right: ones(10, 4) });
     queue.finish();
     const left = new Float32Array(60);
     const right = new Float32Array(60);
@@ -148,7 +129,7 @@ describe('PcmQueue', () => {
     const queue = new PcmQueue();
     expect(queue.has(0)).toBe(true);
     expect(queue.has(1)).toBe(false);
-    queue.push(0, ones(100), ones(100));
+    queue.push({ start: 0, left: ones(100), right: ones(100) });
     expect(queue.has(100)).toBe(true);
     expect(queue.has(101)).toBe(false);
     queue.finish();
@@ -162,10 +143,10 @@ describe('Mixer', () => {
   const natural = { voice: { ...NATURAL }, audible: true };
 
   function mixer(files: Float32Array[], offsets: number[] = [], from = 0) {
-    const m = new Mixer(files.map(() => new VoiceChain(delayEngine(777))));
+    const m = new Mixer(files.map(() => new VoiceChain(fakeEngine(777))));
     m.seek(from, offsets).forEach((start, i) => {
       const rest = files[i]!.slice(start);
-      m.queue(i).push(start, rest, rest);
+      m.queue(i).push({ start, left: rest, right: rest });
       m.queue(i).finish();
     });
     return m;
@@ -222,7 +203,8 @@ describe('Mixer', () => {
     expect(m.hungry()).toBe(1);
     expect(m.position).toBe(0);
     expect(peak(left)).toBe(0);
-    late.push(0, noise(20000, 0.5, 3), noise(20000, 0.5, 3));
+    const sound = noise(20000, 0.5, 3);
+    late.push({ start: 0, left: sound, right: sound });
     expect(play(m, 1280)).toEqual(play(mixer([noise(20000), noise(20000, 0.5, 3)]), 1280));
   });
 
@@ -233,9 +215,7 @@ describe('Mixer', () => {
     m.set(0, { ...natural, audible: false });
     const y = play(m, 9600);
     expect(peak(y.slice(1200))).toBe(0);
-    let jump = 0;
-    for (let i = 1; i < y.length; i++) jump = Math.max(jump, Math.abs(y[i]! - y[i - 1]!));
-    expect(jump).toBeLessThan(0.02);
+    expect(steepest(y)).toBeLessThan(0.02);
     const peaks = m.takePeaks();
     expect(peaks.channels[0]).toBeGreaterThan(0.45);
   });

@@ -76,9 +76,9 @@ export class VoiceChain {
   private engineReadyIn = 0;
   private engineRuns = false;
 
-  private readonly robot = new Robot(SAMPLE_RATE);
-  private readonly radio = new Radio(SAMPLE_RATE);
-  private readonly room = new Room(SAMPLE_RATE);
+  private readonly robot = new Robot();
+  private readonly radio = new Radio();
+  private readonly room = new Room();
   private readonly delayLeft: Delay;
   private readonly delayRight: Delay;
   private readonly aroundEngine: Delay;

@@ -115,7 +115,7 @@ describe('PitchShifter', () => {
       const mixer = new Mixer([new VoiceChain(new PitchShifter())]);
       mixer.set(0, { voice: { ...NATURAL, pitch: -4, formant: -2 }, audible: true });
       const [start] = mixer.seek(from);
-      mixer.queue(0).push(start!, x.slice(start), x.slice(start));
+      mixer.queue(0).push({ start: start!, left: x.slice(start), right: x.slice(start) });
       mixer.queue(0).finish();
       const out = new Float32Array(frames);
       for (let at = 0; at < frames; ) {

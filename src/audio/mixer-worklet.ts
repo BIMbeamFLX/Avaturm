@@ -2,7 +2,7 @@ import { VoiceChain } from '../voice/chain';
 import { PitchShifter } from '../voice/pitch/shifter';
 import { BLOCK, SAMPLE_RATE } from './format';
 import type { Feed, PlayState, Status, ToFeeder, ToWorklet } from './messages';
-import { type ChannelSettings, Mixer } from './mixer';
+import { Mixer } from './mixer';
 
 /** TypeScript's DOM library does not know the inside of an audio worklet. */
 declare const currentFrame: number;
@@ -24,7 +24,6 @@ type Seek = Extract<ToWorklet, { type: 'seek' }>;
 
 class StudioProcessor extends AudioWorkletProcessor {
   private mixer = new Mixer([]);
-  private channels: ChannelSettings[] = [];
   private feed: MessagePort | null = null;
   private epoch = -1;
   private length = 0;
@@ -57,7 +56,8 @@ class StudioProcessor extends AudioWorkletProcessor {
       if (heard) this.reachedAt = currentFrame + BLOCK;
       // Silence while waiting must not use up the fade-in.
       if (heard || !running) this.fade(left, right, running ? 1 : 0);
-      if (heard && position + BLOCK >= this.length) this.wanted = false;
+      // While it fades out for a jump, the end that it reaches does not count.
+      if (running && heard && position + BLOCK >= this.length) this.wanted = false;
     }
 
     const changed = state !== this.state;
@@ -78,8 +78,7 @@ class StudioProcessor extends AudioWorkletProcessor {
         this.gain = 0;
         break;
       case 'channels':
-        this.channels = message.channels;
-        this.channels.forEach((channel, i) => this.mixer.set(i, channel));
+        message.channels.forEach((channel, i) => this.mixer.set(i, channel));
         break;
       case 'seek':
         this.jump = message;
@@ -100,7 +99,7 @@ class StudioProcessor extends AudioWorkletProcessor {
   private fill({ epoch, index, chunk }: Feed): void {
     if (epoch !== this.epoch) return;
     const queue = this.mixer.queue(index);
-    if (chunk) queue.push(chunk.start, chunk.left, chunk.right);
+    if (chunk) queue.push(chunk);
     else queue.finish();
   }
 

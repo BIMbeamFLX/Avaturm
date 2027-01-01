@@ -91,7 +91,7 @@ export class Mixer {
 
   /** Frames that wait to be read, for the speaker who has the fewest. */
   buffered(): number {
-    return Math.min(...this.channels.map((c) => c.queue.bufferedUntil + c.offset)) - this.feed;
+    return Math.min(...this.channels.map((c) => c.queue.until + c.offset)) - this.feed;
   }
 
   /** Index of a file that lacks sound for the next block, or -1. */

@@ -1,10 +1,11 @@
+import { SAMPLE_RATE } from '../audio/format';
 import { FFT } from './fft';
 
 const N = 1024;
 /** Cepstrum bins kept: shorter than the period of any voice, so only the vowel shape survives. */
 const LIFTER = 100;
-/** Above this the original phases stay, so an "s" remains a hiss. */
-const HISS_HZ = 4500;
+/** Above this bin, 4.5 kHz, the original phases stay, so an "s" remains a hiss. */
+const HISS_BIN = Math.round((4500 * N) / SAMPLE_RATE);
 
 /**
  * Speaks with one fixed tone. Every frame is reduced to its spectral envelope and played back as
@@ -24,13 +25,8 @@ export class Robot {
   private readonly im = new Float64Array(N);
   private readonly logRe = new Float64Array(N);
   private readonly logIm = new Float64Array(N);
-  private readonly hissBin: number;
   private at = 0;
   private untilPulse = 0;
-
-  constructor(private readonly sampleRate: number) {
-    this.hissBin = Math.round((HISS_HZ * N) / sampleRate);
-  }
 
   reset(): void {
     this.input.fill(0);
@@ -49,7 +45,7 @@ export class Robot {
     const dryStep = ((to >= 1 ? 0 : Math.cos((to * Math.PI) / 2)) - dry) / io.length;
     for (let i = 0; i < io.length; i++) {
       if (active && this.untilPulse-- <= 0) {
-        const hop = Math.max(32, Math.round(this.sampleRate / toneHz));
+        const hop = Math.max(32, Math.round(SAMPLE_RATE / toneHz));
         this.pulse(hop);
         this.untilPulse = hop - 1;
       }
@@ -66,7 +62,7 @@ export class Robot {
 
   /** Turn the last N input samples into one pulse, starting at the current position. */
   private pulse(hop: number): void {
-    const { fft, window, input, output, re, im, logRe, logIm, hissBin, at } = this;
+    const { fft, window, input, output, re, im, logRe, logIm, at } = this;
     let energyIn = 0;
     for (let i = 0; i < N; i++) {
       const v = input[(at + i) % N]! * window[i]!;
@@ -91,7 +87,7 @@ export class Robot {
     }
     fft.forward(logRe, logIm);
     for (let k = 0; k <= N / 2; k++) {
-      if (k < hissBin) {
+      if (k < HISS_BIN) {
         re[k] = Math.exp(logRe[k]!) * (k % 2 === 0 ? 1 : -1); // Phase of a pulse in mid-frame.
         im[k] = 0;
       }

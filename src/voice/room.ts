@@ -1,4 +1,6 @@
-/** Primes, about 30 to 62 ms at 48 kHz, so the echoes never line up. */
+import { SAMPLE_RATE } from '../audio/format';
+
+/** Primes, about 30 to 62 ms, so the echoes never line up. */
 const LINES = [1447, 1637, 1811, 2017, 2243, 2473, 2707, 2999];
 /** All-pass delays that smear the input before it enters the lines. */
 const DIFFUSERS = [229, 173, 613, 449];
@@ -13,10 +15,9 @@ const wetOf = (amount: number) => (0.62 * amount ** 0.8) / Math.sqrt(secondsOf(a
 
 /** Reverb: eight delay lines feeding back into each other. Mono in, stereo out. */
 export class Room {
-  private readonly scale: number;
-  private readonly lines: Float32Array[];
-  private readonly diffusers: Float32Array[];
-  private readonly preDelay: Float32Array;
+  private readonly lines = LINES.map((frames) => new Float32Array(frames));
+  private readonly diffusers = DIFFUSERS.map((frames) => new Float32Array(frames));
+  private readonly preDelay = new Float32Array(960);
   private readonly lineAt = new Uint32Array(LINES.length);
   private readonly diffuserAt = new Uint32Array(DIFFUSERS.length);
   private readonly damped = new Float64Array(LINES.length);
@@ -24,14 +25,6 @@ export class Room {
   private readonly read = new Float64Array(LINES.length);
   private preAt = 0;
   private tunedTo = -1;
-
-  constructor(private readonly sampleRate: number) {
-    this.scale = sampleRate / 48000;
-    const buffer = (n: number) => new Float32Array(Math.round(n * this.scale));
-    this.lines = LINES.map(buffer);
-    this.diffusers = DIFFUSERS.map(buffer);
-    this.preDelay = buffer(960);
-  }
 
   reset(): void {
     for (const b of [...this.lines, ...this.diffusers, this.preDelay]) b.fill(0);
@@ -57,7 +50,7 @@ export class Room {
     if (to !== this.tunedTo) {
       this.tunedTo = to;
       for (let i = 0; i < lines.length; i++) {
-        feedback[i] = 10 ** ((-3 * lines[i]!.length) / (secondsOf(to) * this.sampleRate));
+        feedback[i] = 10 ** ((-3 * lines[i]!.length) / (secondsOf(to) * SAMPLE_RATE));
       }
     }
     const damping = 0.35 + 0.2 * to;

@@ -55,20 +55,21 @@ export class Player {
     return new Player(context, node);
   }
 
-  /** Replace all files. Follow with channels() and seek(). */
-  async open(files: Blob[]): Promise<void> {
+  /** Replace all files. Follow with channels() and seek(). Returns which of them cannot be read. */
+  async open(files: Blob[]): Promise<number[]> {
     const { port1, port2 } = new MessageChannel();
-    const ready = new Promise<void>((resolve, reject) => {
-      this.feeder.onmessage = () => resolve();
+    const ready = new Promise<number[]>((resolve, reject) => {
+      this.feeder.onmessage = ({ data }: MessageEvent<number[]>) => resolve(data);
       this.feeder.onerror = (e) => reject(new Error(e.message));
     });
     const job: OpenFiles = { files, port: port1 };
     this.feeder.postMessage(job, [port1]);
-    await ready;
+    const gone = await ready;
     // Hold the time until the next seek: the mixer now starts afresh.
     this.target = this.time;
     this.epoch++;
     this.send({ type: 'open', speakers: files.length, feed: port2 }, [port2]);
+    return gone;
   }
 
   channels(channels: ChannelSettings[]): void {
@@ -88,8 +89,9 @@ export class Player {
   }
 
   async play(): Promise<void> {
-    await this.context.resume();
+    // In this order: a Pause that follows while the sound card wakes up must have the last word.
     this.send({ type: 'play', on: true });
+    await this.context.resume();
   }
 
   pause(): void {

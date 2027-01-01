@@ -17,6 +17,29 @@ function bessel0(x: number): number {
   return sum;
 }
 
+/** They never change, and every jump of the playhead needs them for every speaker. */
+const knownFilters = new Map<string, Float32Array[]>();
+
+/** One filter per possible position between two input samples. */
+function filtersFor(from: number, to: number, count: number, half: number): Float32Array[] {
+  const key = `${from} ${to}`;
+  const known = knownFilters.get(key);
+  if (known) return known;
+  // When the rate goes down, the filter cuts lower, or the top would alias.
+  const cutoff = 0.92 * Math.min(1, to / from);
+  const filters = Array.from({ length: count }, (_, phase) => {
+    const filter = Float32Array.from({ length: 2 * half }, (_, i) => {
+      const x = i - half + 1 - phase / count;
+      const window = bessel0(BETA * Math.sqrt(Math.max(0, 1 - (x / half) ** 2)));
+      return x === 0 ? window : (window * Math.sin(Math.PI * cutoff * x)) / (Math.PI * cutoff * x);
+    });
+    const sum = filter.reduce((a, b) => a + b, 0);
+    return filter.map((v) => v / sum);
+  });
+  knownFilters.set(key, filters);
+  return filters;
+}
+
 /**
  * Converts one channel of a stream to another sample rate with a windowed sinc. Output sample n
  * sits at input position n * down / up, in whole numbers, so long files cannot drift.
@@ -25,7 +48,6 @@ export class Resampler {
   private readonly up: number;
   private readonly down: number;
   private readonly half: number;
-  /** One filter per possible position between two input samples. */
   private readonly filters: Float32Array[];
   /** Input still needed, starting at input sample `pendingStart`. */
   private pending: Float32Array;
@@ -37,21 +59,8 @@ export class Resampler {
     const divisor = gcd(from, to);
     this.up = to / divisor;
     this.down = from / divisor;
-    // When the rate goes down, the filter gets longer and cuts lower, or the top would alias.
-    const stretch = Math.max(1, from / to);
-    this.half = Math.ceil(HALF * stretch);
-    const cutoff = 0.92 / stretch;
-    this.filters = Array.from({ length: from === to ? 0 : this.up }, (_, phase) => {
-      const filter = Float32Array.from({ length: 2 * this.half }, (_, i) => {
-        const x = i - this.half + 1 - phase / this.up;
-        const window = bessel0(BETA * Math.sqrt(Math.max(0, 1 - (x / this.half) ** 2)));
-        return x === 0
-          ? window
-          : (window * Math.sin(Math.PI * cutoff * x)) / (Math.PI * cutoff * x);
-      });
-      const sum = filter.reduce((a, b) => a + b, 0);
-      return filter.map((v) => v / sum);
-    });
+    this.half = Math.ceil(HALF * Math.max(1, from / to));
+    this.filters = from === to ? [] : filtersFor(from, to, this.up, this.half);
     this.pending = new Float32Array(this.half);
     this.pendingStart = -this.half;
   }

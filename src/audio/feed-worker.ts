@@ -15,9 +15,14 @@ self.onmessage = async ({ data }: MessageEvent<OpenFiles>) => {
   stopCurrent();
   const { files, port } = data;
   // A file that has gone since it was added is silent.
-  const tracks = await Promise.all(files.map((file) => openAudio(file).catch(() => null)));
-  stopCurrent = serve(tracks, port);
-  self.postMessage('ready');
+  const gone: number[] = [];
+  const open = (file: Blob, index: number) =>
+    openAudio(file).catch(() => {
+      gone.push(index);
+      return null;
+    });
+  stopCurrent = serve(await Promise.all(files.map(open)), port);
+  self.postMessage(gone);
 };
 
 function serve(tracks: (InputAudioTrack | null)[], port: MessagePort): () => void {

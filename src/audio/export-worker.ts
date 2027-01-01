@@ -72,7 +72,7 @@ async function run({ speakers, length, handle }: ExportJob): Promise<void> {
       if (hungry >= 0) {
         const next = await feeds[hungry]?.next();
         if (!next || next.done) mixer.queue(hungry).finish();
-        else mixer.queue(hungry).push(next.value.start, next.value.left, next.value.right);
+        else mixer.queue(hungry).push(next.value);
       } else if (mixer.process(left, right)) {
         const count = Math.min(BLOCK, frames - i);
         data.set(left.subarray(0, count), i);
