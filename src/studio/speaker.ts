@@ -20,12 +20,12 @@ interface Media {
 
 async function openMedia(file: File): Promise<Media> {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
-  if (!(await input.canRead())) throw new Error(`${file.name} is not a video.`);
+  if (!(await input.canRead())) throw new Error('It is not a video.');
   const picture = await input.getPrimaryVideoTrack();
-  if (!picture) throw new Error(`${file.name} has no picture.`);
+  if (!picture) throw new Error('It has no picture.');
   if (!(await picture.canDecode())) {
     const codec = (await picture.getCodec()) ?? 'this kind of';
-    throw new Error(`This browser cannot decode ${codec} video. ${file.name} was not added.`);
+    throw new Error(`This browser cannot decode ${codec} video.`);
   }
   return {
     duration: await input.computeDuration(),

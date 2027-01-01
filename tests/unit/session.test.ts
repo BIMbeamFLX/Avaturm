@@ -97,10 +97,10 @@ describe('opening files', () => {
     session.onchange = () => seen.push(session.opening);
     const added = session.add([anna, jonas]);
     await vi.waitFor(() => expect(session.opening).toBe('anna.mp4'));
-    first.reject(new Error('anna.mp4 is not a video.'));
+    first.reject(new Error('It is not a video.'));
     await added;
     expect(seen).toEqual(['anna.mp4', 'jonas.mp4', null]);
-    expect(messages).toEqual(['anna.mp4 is not a video.']);
+    expect(messages).toEqual(['anna.mp4 was not added. It is not a video.']);
   });
 
   it('takes nobody twice when the files are dropped again', async () => {

@@ -150,7 +150,7 @@ export class Session {
         this.selected ??= speaker;
         if (!speaker.hasSound) this.onmessage(`${name} has no sound this browser can play.`);
       } catch (e) {
-        this.onmessage(e instanceof Error ? e.message : String(e));
+        this.onmessage(`${name} was not added. ${e instanceof Error ? e.message : e}`);
       }
     }
     this.opening = null;

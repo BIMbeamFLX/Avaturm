@@ -112,7 +112,9 @@ test('says so when a file is not a video', async ({ page, context }) => {
   const notes = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') };
   await page.goto('/');
   await page.locator('#files').setInputFiles([notes]);
-  await expect(page.locator('#messages')).toContainText('notes.txt is not a video.');
+  await expect(page.locator('#messages')).toContainText(
+    'notes.txt was not added. It is not a video.',
+  );
   await expect(page.locator('#invite-note')).toBeVisible();
 
   // The good ones are added all the same.
