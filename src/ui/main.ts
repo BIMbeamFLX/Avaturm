@@ -22,7 +22,10 @@ const files = byId<HTMLInputElement>('files');
 const title = byId<HTMLInputElement>('title');
 const volume = byId<HTMLInputElement>('volume');
 const save = byId<HTMLButtonElement>('save');
-const exporting = byId<HTMLButtonElement>('export');
+const exports = [
+  { what: 'audio', button: byId<HTMLButtonElement>('export') },
+  { what: 'video', button: byId<HTMLButtonElement>('export-video') },
+] as const;
 const mix = byId('mix');
 const note = byId('invite-note');
 
@@ -107,13 +110,21 @@ function render(): void {
     tracked === null ? 'Save face tracks' : `Tracking ${percent(tracked)}`,
     tracked ?? 0,
   );
-  exporting.hidden = speakers.every((s) => !s.hasSound);
-  exporting.setAttribute('aria-label', exported === null ? 'Export audio' : 'Cancel the export');
-  setProgress(
-    exporting,
-    exported === null ? 'Export audio' : `Cancel, ${percent(exported)}`,
-    exported ?? 0,
-  );
+  for (const { what, button } of exports) {
+    const share = exported?.what === what ? exported.done : null;
+    // It goes on when everybody has left the table, and can be cancelled.
+    const hasContent = speakers.some((s) => what === 'video' || s.hasSound);
+    button.hidden = share === null && !hasContent;
+    // Before the faces are tracked, the avatars do not know what to do.
+    const isEarly = what === 'video' && tracked !== null;
+    button.disabled = share === null && (exported !== null || isEarly);
+    button.setAttribute('aria-label', share === null ? `Export ${what}` : 'Cancel the export');
+    setProgress(
+      button,
+      share === null ? `Export ${what}` : `Cancel, ${percent(share)}`,
+      share ?? 0,
+    );
+  }
 
   stage.render();
   timeline.render();
@@ -194,11 +205,13 @@ for (const id of ['go-live', 'invite-live']) {
     void live.open();
   });
 }
-exporting.addEventListener('click', (e) => {
-  // The second click of a double click must not cancel what the first one has started.
-  if (e.detail > 1) return;
-  void (session.exporting === null ? session.exportAudio() : session.cancelExport());
-});
+for (const { what, button } of exports) {
+  button.addEventListener('click', (e) => {
+    // The second click of a double click must not cancel what the first one has started.
+    if (e.detail > 1) return;
+    void (session.exporting === null ? session.export(what) : session.cancelExport());
+  });
+}
 
 const KEYS: Record<string, () => unknown> = {
   ' ': () => session.togglePlay(),
@@ -218,6 +231,8 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === 'Escape') target.blur();
     return;
   }
+  // So do lists.
+  if (target.matches('select')) return;
   if (session.speakers.length === 0) return;
   // Buttons need the space bar, the volume its arrows. Faders stand upright: up and down will do.
   if (target.matches('button, [type="checkbox"]') && e.key === ' ') return;

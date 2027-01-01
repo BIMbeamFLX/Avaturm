@@ -1,4 +1,5 @@
 import type { BrowserContext } from '@playwright/test';
+import { openFixture } from './fixture-page';
 
 /** What each second of the clip shows. Tests compare the track against this. */
 export const CLIP = {
@@ -121,17 +122,8 @@ export async function makeRecording(
   transparent = false,
 ): Promise<Recording> {
   const container = name.endsWith('.mkv') ? 'mkv' : 'webm';
-  const page = await context.newPage();
-  await page.route('**/__fixture/**', (route) =>
-    route.request().url().endsWith('.js')
-      ? route.fulfill({
-          path: 'node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
-          contentType: 'text/javascript',
-        })
-      : route.fulfill({ body: '<!doctype html><title>fixture</title>', contentType: 'text/html' }),
-  );
-  await page.goto('/__fixture/');
-  const base64 = await page.evaluate(
+  const page = await openFixture(context);
+  const content = await page.evaluate(
     async ({ clip, container, hertz, sound, hum, face, transparent }) => {
       const url = '/__fixture/mediabunny.js';
       const mb = (await import(url)) as typeof import('mediabunny');
@@ -199,12 +191,7 @@ export async function makeRecording(
         await source.add(t, 1 / clip.fps);
       }
       await output.finalize();
-      const bytes = new Uint8Array(output.target.buffer!);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      return btoa(binary);
+      return new Uint8Array(output.target.buffer!);
     },
     {
       clip: CLIP,
@@ -218,5 +205,5 @@ export async function makeRecording(
   );
   await page.close();
   const mimeType = container === 'mkv' ? 'video/x-matroska' : 'video/webm';
-  return { name, mimeType, buffer: Buffer.from(base64, 'base64') };
+  return { name, mimeType, buffer: Buffer.from(content) };
 }

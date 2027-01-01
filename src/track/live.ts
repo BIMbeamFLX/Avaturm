@@ -121,6 +121,11 @@ export class LiveTrack {
     });
   }
 
+  /** All of it without the outlines, which are most of it. An avatar does not need them. */
+  get moves(): FrameBatch[] {
+    return this.batches.map((batch) => ({ ...batch, points: new Uint16Array(0) }));
+  }
+
   /** Drop everything in a stretch, because it has to be tracked again. */
   forget({ from, to }: Span): void {
     this.batches = this.batches.filter(({ t }) => t[0]! < from || t[0]! >= to);
@@ -189,7 +194,7 @@ export class LiveTrack {
   /** One frame per batch is enough. */
   private locate({ t, seen, points }: FrameBatch): void {
     const frame = seen.indexOf(1);
-    if (frame < 0) return;
+    if (frame < 0 || points.length === 0) return;
     const size = points.length / t.length;
     const { x, y } = middleOf(points.subarray(frame * size, (frame + 1) * size));
     this.columns[Math.floor(x * PLACES)]!++;

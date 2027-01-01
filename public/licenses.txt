@@ -30,7 +30,7 @@ It is built with these open-source parts. Their licences are below, too.
     Emscripten and musl. MIT licences, below
         https://github.com/emscripten-core/emscripten
 
-mediabunny 1.66.8, reads video and sound
+mediabunny 1.66.8, reads and writes video and sound
     Copyright Vanilagy and contributors. Mozilla Public License 2.0
     Source code: https://github.com/Vanilagy/mediabunny
 

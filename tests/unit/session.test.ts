@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../src/audio/messages';
 import type { ChannelSettings } from '../../src/audio/mixer';
+import { looks, TEST_LOOK } from '../../src/avatar/looks';
 import type { Speaker } from '../../src/studio/speaker';
 import { NATURAL } from '../../src/voice/settings';
 
@@ -16,15 +17,17 @@ const player = vi.hoisted(() => ({
   setVolume: vi.fn(),
 }));
 const openSpeaker = vi.hoisted(() => vi.fn());
-const exportAudio = vi.hoisted(() => vi.fn());
+const exportEpisode = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => vi.fn());
 vi.mock('../../src/audio/player', () => ({ Player: { create: async () => player } }));
 vi.mock('../../src/studio/speaker', () => ({ Speaker: { open: openSpeaker } }));
 vi.mock('../../src/studio/save', () => ({
-  exportAudio,
+  exportEpisode,
   download,
   fileName: (name: string, ending: string) => name + ending,
 }));
+
+vi.stubGlobal('document', { baseURI: 'https://studio.test/app/' });
 
 const { Session } = await import('../../src/studio/session');
 
@@ -39,8 +42,16 @@ const speaker = (file: File) =>
     muted: false,
     solo: false,
     voice: { ...NATURAL },
-    tracking: { step: 'running', progress: 0, saved: false, begun: Number.POSITIVE_INFINITY },
+    tracking: {
+      step: 'running',
+      progress: 0,
+      saved: false,
+      begun: Number.POSITIVE_INFINITY,
+      track: { moves: [file.name] },
+    },
     puppet: {
+      look: TEST_LOOK,
+      colour: '#ffb14e',
       problem: '',
       ready: false,
       open: vi.fn(async () => {}),
@@ -53,6 +64,7 @@ const speaker = (file: File) =>
   }) as unknown as Speaker;
 const anna = new File([], 'anna.mp4');
 const jonas = new File([], 'jonas.mp4');
+const robot = { name: 'robot', source: new Blob() };
 
 let session: InstanceType<typeof Session>;
 let messages: string[];
@@ -61,6 +73,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   player.time = 0;
   openSpeaker.mockImplementation(async (file: File) => speaker(file));
+  exportEpisode.mockImplementation(async (_episode, _title, _signal, onprogress) => {
+    onprogress(0);
+    return false;
+  });
   session = new Session();
   messages = [];
   session.onmessage = (text) => messages.push(text);
@@ -182,16 +198,18 @@ describe('avatars', () => {
   it('shows the one that has been loaded, or tells its speaker what is wrong', async () => {
     await session.add([anna]);
     const [who] = session.speakers as [Speaker];
-    const file = new File([], 'robot.glb');
     vi.mocked(who.puppet.load).mockRejectedValueOnce(new Error('The bone Head is missing.'));
-    await session.dress(who, file);
-    expect(who.puppet.problem).toBe('robot.glb cannot be used. The bone Head is missing.');
+    await session.dress(who, robot);
+    expect(who.puppet.problem).toBe('robot cannot be used. The bone Head is missing.');
     expect(session.avatars).toBe(false);
+    expect(looks).not.toContain(robot);
 
-    await session.dress(who, file);
-    expect(who.puppet.load).toHaveBeenLastCalledWith(file);
+    await session.dress(who, robot);
+    expect(who.puppet.load).toHaveBeenLastCalledWith(robot);
     expect(who.puppet.problem).toBe('');
     expect(session.avatars).toBe(true);
+    // Now the others can have it, too.
+    expect(looks).toContain(robot);
   });
 
   it('leaves the videos alone when somebody decides for them while a file is loaded', async () => {
@@ -200,7 +218,7 @@ describe('avatars', () => {
     const load = async ({ puppet }: Speaker, meanwhile: () => void) => {
       const loaded = Promise.withResolvers<void>();
       vi.mocked(puppet.load).mockReturnValueOnce(loaded.promise);
-      const dressed = session.dress(first, new File([], 'robot.glb'));
+      const dressed = session.dress(first, robot);
       meanwhile();
       loaded.resolve();
       await dressed;
@@ -295,8 +313,8 @@ describe('two speakers', () => {
     expect(session.unsaved).toBe(false);
 
     const running = Promise.withResolvers<void>();
-    exportAudio.mockReturnValueOnce(running.promise);
-    const exported = session.exportAudio();
+    exportEpisode.mockReturnValueOnce(running.promise);
+    const exported = session.export('audio');
     expect(session.unsaved).toBe(true);
     running.resolve();
     await exported;
@@ -309,35 +327,129 @@ describe('two speakers', () => {
     session.setOffset(second, 2);
     expect([first, second].map((s) => session.isUnsaved(s))).toEqual([true, true]);
 
-    exportAudio.mockRejectedValueOnce(new DOMException('', 'AbortError'));
-    await session.exportAudio();
+    exportEpisode.mockRejectedValueOnce(new DOMException('', 'AbortError'));
+    await session.export('audio');
     expect(session.unsaved).toBe(true);
 
     const running = Promise.withResolvers<void>();
-    exportAudio.mockReturnValueOnce(running.promise);
-    const exported = session.exportAudio();
+    exportEpisode.mockReturnValueOnce(running.promise);
+    const exported = session.export('audio');
     session.setVoice(first, { pitch: -5 });
     running.resolve();
     await exported;
     expect([first, second].map((s) => session.isUnsaved(s))).toEqual([true, false]);
   });
 
-  it('does not warn for the start of a video without sound, which no export needs', () => {
+  it('warns for the start of a recording without sound, until a video shows it', async () => {
     for (const s of [first, second]) set(s, { step: 'done', saved: true });
     Object.assign(first, { hasSound: false });
+    session.setVoice(first, { pitch: -4 });
+    expect(session.unsaved).toBe(false);
     session.setOffset(first, 2);
+    await session.export('audio');
+    expect(session.unsaved).toBe(true);
+    await session.export('video');
     expect(session.unsaved).toBe(false);
   });
 
-  it('says whom an export leaves out', async () => {
+  it('goes on to warn for a voice that no export has, because it is muted', async () => {
+    for (const s of [first, second]) set(s, { step: 'done', saved: true });
+    session.setVoice(second, { pitch: -4 });
+    session.setMuted(second, true);
+    await session.export('video');
+    expect(messages.at(-1)).toBe('The video is saved.');
+    expect(session.unsaved).toBe(true);
+  });
+
+  it('says whom an export leaves out, once the place is chosen', async () => {
     Object.assign(second, { name: 'Jonas' });
     session.setSolo(first, true);
-    await session.exportAudio();
+    exportEpisode.mockRejectedValueOnce(new DOMException('', 'AbortError'));
+    await session.export('audio');
+    expect(messages).toEqual([]);
+    await session.export('audio');
     expect(messages[0]).toBe('Jonas cannot be heard right now, so the export leaves them out.');
     session.setSolo(first, false);
     messages.length = 0;
-    await session.exportAudio();
+    await session.export('audio');
     expect(messages).toEqual(['The audio is saved.']);
+  });
+
+  it('shows everybody in a video, and lets those be heard who can be', async () => {
+    const robot = new File([], 'robot.glb');
+    Object.assign(first.puppet, { look: { name: 'robot', source: robot }, colour: '#8fbdff' });
+    Object.assign(second, { name: 'Jonas' });
+    session.title = 'Tower talk';
+    session.setMuted(second, true);
+    session.setOffset(first, 1.5);
+    await session.export('video');
+    expect(exportEpisode).toHaveBeenCalledExactlyOnceWith(
+      {
+        voices: [{ file: anna, voice: first.voice, offset: 72_000 }],
+        length: 11.5 * 48_000,
+        cast: [
+          { name: 'anna.mp4', avatar: robot, colour: '#8fbdff', track: ['anna.mp4'], offset: 1.5 },
+          {
+            name: 'Jonas',
+            avatar: 'https://studio.test/app/models/test-avatar.glb',
+            colour: '#ffb14e',
+            track: ['jonas.mp4'],
+            offset: 0,
+          },
+        ],
+      },
+      'Tower talk',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(messages).toEqual([
+      'Jonas cannot be heard right now. The video shows them without a voice.',
+      'The video is saved.',
+    ]);
+    expect(first.edited).toBe(false);
+  });
+
+  it('makes a silent video only where there is no sound at all', async () => {
+    for (const s of [first, second]) session.setMuted(s, true);
+    await session.export('video');
+    expect(messages).toEqual(['Nobody can be heard. Unmute a speaker first.']);
+    for (const s of [first, second]) Object.assign(s, { hasSound: false });
+    await session.export('audio');
+    expect(exportEpisode).not.toHaveBeenCalled();
+    await session.export('video');
+    expect(exportEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({ voices: [] }),
+      '',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+  });
+
+  it('exports one thing at a time and says how far it is', async () => {
+    const running = Promise.withResolvers<boolean>();
+    exportEpisode.mockReturnValueOnce(running.promise);
+    const exported = session.export('video');
+    exportEpisode.mock.lastCall![3](0.25);
+    expect(session.exporting).toEqual({ what: 'video', done: 0.25 });
+    await session.export('audio');
+    expect(exportEpisode).toHaveBeenCalledTimes(1);
+
+    const signal: AbortSignal = exportEpisode.mock.lastCall![2];
+    session.cancelExport();
+    expect(signal.aborted).toBe(true);
+    running.reject(signal.reason);
+    await exported;
+    expect(session.exporting).toBeNull();
+    expect(messages).toEqual([]);
+
+    exportEpisode.mockRejectedValueOnce(new Error('The disk is full.'));
+    await session.export('video');
+    exportEpisode.mockResolvedValueOnce(true);
+    await session.export('video');
+    expect(messages).toEqual([
+      'The export failed. The disk is full.',
+      'The video is saved. A copy stays in this browser until you open Avaturm again.',
+    ]);
   });
 
   it('says that the browser may ask before it takes several tracks', () => {

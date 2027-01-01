@@ -1,7 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type BrowserContext, expect, test } from '@playwright/test';
-import { exportAudio, openStudio, playhead, waitUntilTracked, withoutSaveDialog } from './studio';
+import {
+  exportAudio,
+  exportVideo,
+  openStudio,
+  playhead,
+  waitUntilTracked,
+  withoutSaveDialog,
+} from './studio';
 import { makeRecording } from './synthetic-video';
 import { plugInWebcam } from './webcam';
 
@@ -49,6 +56,7 @@ test.describe('without the policy as a safety net', () => {
     await expect(page.locator('.puppet')).toBeVisible();
     await waitUntilTracked(page);
     await page.locator('#save').click();
+    await exportVideo(page);
     await page.getByRole('button', { name: 'Webcam', exact: true }).click();
     await expect(page.locator('#pace')).toContainText('ms in the page', { timeout: 20_000 });
     // Every worker has run. Chromium does not show the audio worklet here, but that one has no
@@ -60,6 +68,7 @@ test.describe('without the policy as a safety net', () => {
         'waveform-worker',
         'picture-worker',
         'export-worker',
+        'scene',
         'live-worker',
         'avatar',
       ]),

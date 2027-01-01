@@ -174,6 +174,10 @@ describe('Mixer', () => {
     return m;
   }
 
+  it('is silent and goes on when nobody is there', () => {
+    expect(play(mixer([]), 1000)).toEqual(new Float32Array(1000));
+  });
+
   function play(m: Mixer, frames: number): Float32Array {
     const out: number[] = [];
     const left = new Float32Array(BLOCK);

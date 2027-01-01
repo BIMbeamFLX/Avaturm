@@ -12,9 +12,9 @@ face as they do. They can tell at any moment whether the webcam is on, and one c
 ## Not part of it
 
 Sound. Recording or saving anything from the webcam. Output to other programs. More than one face,
-body, hands. Choosing an avatar: the bundled test avatar is shown. Playing recordings or starting an
-export while live. Remembering the webcam, between visits or across Stop. Phones. Smoothing: tracker
-and avatar do it. Holding the webcam picture back so that both tiles are in step.
+body, hands. Playing recordings or starting an export while live. Remembering the webcam, between
+visits or across Stop, or the avatar between visits. Phones. Smoothing: tracker and avatar do it.
+Holding the webcam picture back so that both tiles are in step.
 
 ## What the person sees
 
@@ -52,13 +52,22 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
   that is held must work one button only. *Else Enter on `Webcam` goes live and stops at once.*
 - **L7** The tiles must have the same width and height, side by side, webcam left, at 1024 x 640 and
   1920 x 1080 CSS pixels and after a resize. The picture covers its tile, cut, never stretched.
-- **L8** Until `load` has resolved, the avatar tile must say `Loading the avatar`.
+- **L8** Until the first `load` has resolved, the avatar tile must say `Loading the avatar`, and the
+  list of L43 is off.
 - **L9** `Mirror` must be on at first and flip video, face lines and avatar canvas by a CSS transform.
   Texts are never mirrored. *People know their face from mirrors.*
 - **L10** `Face lines` must be on at first and show or hide the outline of the face on the webcam tile.
 - **L11** Once per second a line must read `<n> pictures per second, <m> ms in the page`: the results
   that the avatar has drawn in that second and their mean page delay (L28). It reads
   `0 pictures per second` without one and is empty in Asking. Time in the background is left out.
+
+- **L43** The avatar tile must have a list of avatars and `Load GLB`, the same as under `Face`
+  ([where avatars come from](avatar-contract.md#where-the-app-finds-it)). It starts with the first one
+  of the folder `avatars/`, else with the test avatar. A choice replaces the avatar; until the new one
+  is loaded, the old one goes on, and the webcam in any case. One that cannot be used leaves the old
+  one and gives the message `<name> cannot be used. <reason>`. The choice stays after Stop. If the
+  first `load` fails, the next click takes the test avatar. *A damaged file in the folder would block
+  the live mode for good.*
 
 ## Camera
 
@@ -106,7 +115,7 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 
 ## Interface to the avatar
 
-`new Avatar(canvas)`, `load(): Promise<void>`, `drive(frame: TrackFrame): void`, `draw(now): void`,
+`new Avatar(canvas)`, `load(source): Promise<void>`, `drive(frame: TrackFrame): void`, `draw(now): void`,
 `close(): void`. L24 to L26 bind the live mode. A1 to A5 are its needs, and the class meets them.
 
 - **L24** One avatar per page: made and loaded with the first click, kept after Stop. After a rejected
@@ -210,6 +219,7 @@ freezes and can be unplugged.
 |---|---|
 | `tests/unit/live-tracker.test.ts`, `live-worker.test.ts`: fake worker, video and tracker | L17 to L23 |
 | `tests/unit/neutral.test.ts`, `camera.test.ts` | L13, L15, L31, L32, L41, texts of L34 |
+| `tests/unit/looks.test.ts`, `tests/e2e/live.spec.ts` | L43 |
 | `tests/unit/turns.test.ts`, `track-worker.test.ts`, `tests/e2e/live.spec.ts` | L42 |
 | `tests/e2e/live.spec.ts`: drawn webcam, most with a fake avatar that writes down every call | L1 to L15, L22 to L26, L32 to L39 |
 | The same, with the real avatar: its picture changes when the drawn jaw opens | the goal, L7, L11 |

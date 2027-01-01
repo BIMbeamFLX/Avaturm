@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: 'tests/e2e',
   outputDir: `test-results/${port}`,
   timeout: 120_000,
+  // A whole export has to fit in, also on a busy computer.
+  expect: { timeout: 30_000 },
   fullyParallel: true,
   workers: 3,
   forbidOnly: !!process.env.CI,

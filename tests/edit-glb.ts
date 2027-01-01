@@ -28,3 +28,29 @@ export function editGlb(
   head.setUint32(start, binary + fit(more.length), true);
   return edited;
 }
+
+/** The same GLB file with a blue picture on a material: one point as PNG, inside the file. */
+export function paintBlue(file: Uint8Array, name: string): Uint8Array<ArrayBuffer> {
+  const blue = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  return editGlb(
+    file,
+    (gltf, at) => {
+      const { bufferViews: views, materials } = gltf as {
+        bufferViews: object[];
+        materials: { name: string; pbrMetallicRoughness: object }[];
+      };
+      Object.assign(gltf, {
+        images: [{ bufferView: views.length, mimeType: 'image/png' }],
+        textures: [{ source: 0 }],
+      });
+      views.push({ buffer: 0, byteOffset: at, byteLength: blue.length });
+      const { pbrMetallicRoughness: look } = materials.find((m) => m.name === name)!;
+      Object.assign(look, { baseColorTexture: { index: 0 } });
+      gltf.buffers = [{ byteLength: at + blue.length } as object];
+    },
+    blue,
+  );
+}

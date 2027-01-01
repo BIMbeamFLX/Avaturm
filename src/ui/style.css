@@ -289,6 +289,15 @@ body {
   color: var(--bone-2);
   white-space: nowrap;
 }
+/* With all buttons, a narrow window has no room for more. */
+@media (max-width: 1099px) {
+  [data-state='working'] .local {
+    display: none;
+  }
+  [data-state='working'] .actions {
+    margin-left: auto;
+  }
+}
 
 .actions {
   display: flex;
@@ -314,7 +323,7 @@ body {
   cursor: default;
 }
 .actions i {
-  background: var(--wall-up);
+  background: var(--wall-line);
   transform: scaleX(var(--done, 0));
 }
 .actions span {
@@ -323,6 +332,8 @@ body {
 
 .actions .main {
   min-width: 136px;
+}
+.actions .main:not(:disabled) {
   color: var(--ink);
   background: var(--bone);
   box-shadow: none;
@@ -847,20 +858,26 @@ input[type='range'] {
   gap: 6px;
   padding-bottom: 12px;
 }
-.figure p {
+.figure label {
   display: flex;
   flex: 1;
+  align-items: center;
   gap: 10px;
   min-width: 140px;
 }
 .figure span {
   color: var(--bone-2);
 }
-.figure b {
-  overflow: hidden;
+.figure select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
   font-weight: 550;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--wall-up);
+  border: 1px solid var(--wall-key);
+  border-radius: 4px;
 }
 .figure button,
 .problem button {
@@ -1437,6 +1454,23 @@ input[type='range'] {
   transform: scaleX(-1);
 }
 
+/* Whoever is on the plate can be changed there. */
+.live .names :is(select, button) {
+  pointer-events: auto;
+}
+.live .names :is(select, button):disabled {
+  display: none;
+}
+.names select {
+  min-width: 0;
+  border: 0;
+  cursor: pointer;
+  field-sizing: content;
+}
+.live .names :is(select, button):hover {
+  background: var(--wall-up);
+}
+
 .live .transport {
   gap: 24px;
   color: var(--ink);
@@ -1500,8 +1534,12 @@ input[type='range'] {
   overflow: hidden;
   background: var(--table);
 }
-[data-state='empty'] :is(.room, .table, .actions) {
+[data-state='empty'] :is(.room, .table, #go-live) {
   display: none;
+}
+/* Without a button, the group would still keep its distance. */
+[data-state='empty'] .actions {
+  display: contents;
 }
 [data-state='empty'] .welcome {
   display: block;

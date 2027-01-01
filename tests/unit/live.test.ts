@@ -43,6 +43,16 @@ describe('LiveTrack', () => {
     expect(new LiveTrack().faces({ from: 0, to: 1 })).toEqual([]);
   });
 
+  it('gives the same faces after a journey without the outlines', () => {
+    const copy = new LiveTrack();
+    for (const batch of structuredClone(track.moves)) copy.append(batch);
+    const all = { from: 0, to: 5 };
+    expect(copy.faces(all)).toEqual(track.faces(all));
+    expect(copy.at(0)!.points).toHaveLength(0);
+    expect(track.at(0)!.points).toHaveLength(2);
+    expect(copy.centre).toEqual({ x: 0.5, y: 0.5 });
+  });
+
   it('tells "no face" from "not tracked yet"', () => {
     expect(track.at(13 / 25)).toBeNull();
     expect(track.at(18 / 25)).toBeNull();

@@ -1,4 +1,8 @@
-import type { ExportJob, ExportMessage } from '../audio/export-worker';
+import type { ExportJob, ExportMessage, Kind } from '../export/export-worker';
+import { videoKinds } from '../export/formats';
+import type { Actor } from '../export/scene';
+import { drawStill, tiles } from '../export/still';
+import { stayAwake } from './awake';
 
 /** Chromium only, so TypeScript does not know them. */
 declare global {
@@ -13,7 +17,19 @@ declare global {
   }
 }
 
+/** Videos lie there under this name, too. Nobody sees it. */
 const TEMPORARY = 'export.wav';
+
+const KINDS: Record<Kind, { description: string; mime: string }> = {
+  wav: { description: 'WAV audio', mime: 'audio/wav' },
+  webm: { description: 'WebM video', mime: 'video/webm' },
+  mp4: { description: 'MP4 video', mime: 'video/mp4' },
+};
+
+export interface Episode extends Pick<ExportJob, 'voices' | 'length'> {
+  /** Who is seen, from left to right. Without them it is a sound file. */
+  cast?: Actor[];
+}
 
 /** Hand a file to the browser's downloads. */
 export function download(content: Blob, name: string): void {
@@ -32,24 +48,46 @@ export function fileName(title: string, ending: string): string {
 }
 
 /**
- * Mix the voices into a WAV file. Chromium asks where to put it and writes straight to that place.
- * Firefox writes to its private storage and hands over the finished file as a download. Returns
- * true when a copy stays there: nobody tells when the browser has read it.
+ * Make one file of the episode. Chromium asks where to put it, writes beside that place and puts the
+ * file there at the end. Firefox writes to its private storage and hands over the finished file as a
+ * download. Returns true when a copy stays there: nobody tells when the browser has read it.
  * Must start with a click. Rejects with an AbortError when the dialog or the export is cancelled.
  */
-export async function exportAudio(
-  job: Omit<ExportJob, 'handle'>,
-  name: string,
+export async function exportEpisode(
+  { voices, length, cast }: Episode,
+  title: string,
   signal: AbortSignal,
   onprogress: (done: number) => void,
 ): Promise<boolean> {
+  // Without a dialog, the press has to show at once. Firefox first tries to encode a picture.
+  if (!window.showSaveFilePicker) onprogress(0);
+  const kinds: Kind[] = cast ? await videoKinds() : ['wav'];
+  const [kind] = kinds;
+  if (!kind) {
+    throw new Error('This browser cannot make videos. Use a current Chrome, Edge or Firefox.');
+  }
+  const scene = cast && {
+    ...drawStill(cast),
+    cast: tiles(cast.length).map((box, i) => ({ ...cast[i]!, box })),
+  };
+  const job = { kind, voices, length, scene };
+  const name = fileName(title, `.${kind}`);
   if (window.showSaveFilePicker) {
     const handle = await window.showSaveFilePicker({
       suggestedName: name,
-      types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }],
+      types: kinds.map((k) => ({
+        description: KINDS[k].description,
+        accept: { [KINDS[k].mime]: [`.${k}`] },
+      })),
     });
     try {
-      await runExport({ ...job, handle }, signal, onprogress);
+      // The ending is all that the browser tells about the choice.
+      const isNamed = (k: Kind) => handle.name.toLowerCase().endsWith(`.${k}`);
+      const chosen = kinds.find(isNamed) ?? kind;
+      if (cast && chosen !== 'mp4' && isNamed('mp4')) {
+        throw new Error('This browser cannot make MP4 files. Choose a name that ends in .webm.');
+      }
+      await runExport({ ...job, kind: chosen, handle }, signal, onprogress);
     } catch (e) {
       void removeEmpty(handle);
       throw e;
@@ -59,7 +97,7 @@ export async function exportAudio(
   const handle = await temporaryFile();
   const data = await runExport({ ...job, handle }, signal, onprogress);
   const content = handle ? await handle.getFile() : new Blob(data ? [data] : []);
-  download(new Blob([content], { type: 'audio/wav' }), name);
+  download(new Blob([content], { type: KINDS[kind].mime }), name);
   return handle !== undefined;
 }
 
@@ -101,10 +139,13 @@ function runExport(
   signal: AbortSignal,
   onprogress: (done: number) => void,
 ): Promise<ArrayBuffer | undefined> {
+  signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<ArrayBuffer | undefined>();
-  const worker = new Worker(new URL('../audio/export-worker.ts', import.meta.url), {
+  const worker = new Worker(new URL('../export/export-worker.ts', import.meta.url), {
     type: 'module',
   });
+  const rest = stayAwake();
+  onprogress(0);
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   worker.onerror = (e) => reject(new Error(e.message || 'The export stopped.'));
   worker.onmessage = ({ data }: MessageEvent<ExportMessage>) => {
@@ -113,5 +154,8 @@ function runExport(
     else reject(new Error(data.message));
   };
   worker.postMessage(job);
-  return promise.finally(() => worker.terminate());
+  return promise.finally(() => {
+    worker.terminate();
+    rest();
+  });
 }
