@@ -96,6 +96,11 @@ HEVC only worked in Chrome and Edge on Windows, where the graphics card has to d
 browser cannot read a file, the app says so.
 Recordings that Chromium (WebM, MP4) and Firefox (WebM) had made themselves played in both.
 
+Before version 164, Firefox on Linux can freeze a page that asks how late the sound comes out
+([Mozilla bug 2087988](https://bugzilla.mozilla.org/show_bug.cgi?id=2087988)). Avaturm does not ask
+there and assumes 40 milliseconds. With Bluetooth headphones, the lips are then ahead of the voice
+while you listen. What you save is not affected.
+
 ## Nothing leaves your computer
 
 - The page carries a [content security policy](vite.config.ts) that allows its own origin only. The

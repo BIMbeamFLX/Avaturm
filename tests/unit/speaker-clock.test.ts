@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SpeakerClock } from '../../src/audio/speaker-clock';
 
-const LATENCY = 0.04;
+const LATENCY = 0.05;
 let now = 0;
 
 beforeEach(() => {
   now = 5;
   vi.spyOn(performance, 'now').mockImplementation(() => now * 1000);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** Time moves in steps of 10 ms, as browsers report it. The context started at second 5. */
 const steps = () => Math.floor((now - 5) * 100) / 100;
@@ -61,6 +64,35 @@ describe('SpeakerClock', () => {
     now += 0.1;
     expect(clock.read()).toBe(0);
   });
+
+  it.each([
+    ['Linux x86_64', 163, 0.04, 0],
+    ['Linux x86_64', 164, LATENCY, 2],
+    ['Win32', 163, LATENCY, 2],
+  ])(
+    'on %s, Firefox %i is asked for its latency only if it can stand it',
+    async (platform, version, latency, questions) => {
+      vi.resetModules();
+      vi.stubGlobal('navigator', { platform, userAgent: `Gecko/20100101 Firefox/${version}.0` });
+      const { SpeakerClock } = await import('../../src/audio/speaker-clock');
+      let asked = 0;
+      const clock = new SpeakerClock({
+        get currentTime() {
+          return now - 4;
+        },
+        get outputLatency() {
+          asked++;
+          return LATENCY;
+        },
+        getOutputTimestamp() {
+          asked++;
+          return { contextTime: now - 4 - LATENCY, performanceTime: (now - LATENCY) * 1000 };
+        },
+      });
+      expect(clock.read()).toBeCloseTo(1 - latency, 6);
+      expect(asked).toBe(questions);
+    },
+  );
 
   it('follows at once when the device jumps', () => {
     let shift = 0;
