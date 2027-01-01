@@ -83,7 +83,8 @@ tracks are one file per speaker: if the browser asks whether it may download sev
   graphics card](https://github.com/mozilla-firefox/firefox/blob/main/gfx/thebes/gfxPlatform.cpp).
   A Firefox with a window has not been measured.
 - **Avatars have no neutral face yet** when they follow a recording. The tracker sees raised brows in
-  the drawn test faces all the time, and so their avatars raise them, too.
+  the drawn test faces all the time, and so their avatars raise them, too. Behind drawn glasses it
+  sees less of a blink, and the eyes of the avatar do not always shut.
 - **Tracking takes memory.** Chromium needed 2.3 GB for three videos in 960 × 540, 3 to 4 GB for
   four in 1920 × 1080 and 5.5 GB for one in 3840 × 2160. The length hardly matters.
 - **Recordings made in a browser** have no index as WebM. Such a file is read once when you add it:
