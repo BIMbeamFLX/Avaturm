@@ -129,6 +129,13 @@ export class LiveTrack {
     return this.spans().faceless;
   }
 
+  /** Stretches of more than a second without any picture, up to the end of the video. */
+  missing(duration: number): Span[] {
+    return this.tracked
+      .map(({ to }, i, all) => ({ from: to, to: all[i + 1]?.from ?? duration }))
+      .filter(({ from, to }) => to - from > 1);
+  }
+
   /** The face at a moment: null without a face, undefined where nothing is tracked yet. */
   at(time: number): FaceView | null | undefined {
     // Tracks keep microseconds. At 30 fps, 0.0666666 is the picture that they know as 0.066667.

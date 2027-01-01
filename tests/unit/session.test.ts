@@ -36,7 +36,8 @@ const speaker = (file: File) =>
     solo: false,
     voice: { ...NATURAL },
     tracking: { step: 'running', progress: 0, saved: false, begun: Number.POSITIVE_INFINITY },
-    seek() {},
+    seek: vi.fn(),
+    tick: vi.fn(),
     close() {},
   }) as unknown as Speaker;
 const anna = new File([], 'anna.mp4');
@@ -63,8 +64,11 @@ describe('opening files', () => {
     await session.togglePlay();
     expect(player.play).not.toHaveBeenCalled();
 
-    second.resolve(speaker(jonas));
+    const late = speaker(jonas);
+    second.resolve(late);
     await added;
+    // Its pictures go with the playhead at once, not with the tracker any more.
+    expect(late.seek).toHaveBeenCalled();
     await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
   });
 
@@ -149,6 +153,14 @@ describe('two speakers', () => {
     await session.togglePlay();
     session.setVoice(first, { pitch: -5 });
     expect(player.seek).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on moving the pictures until the last sound is heard', async () => {
+    await session.togglePlay();
+    await session.togglePlay();
+    player.time = 3.1;
+    session.tick();
+    expect(first.tick).toHaveBeenLastCalledWith(3.1);
   });
 
   it('goes on playing after a jump, even if the player has just reached the end', async () => {

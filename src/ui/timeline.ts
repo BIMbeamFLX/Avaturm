@@ -401,9 +401,11 @@ export class Timeline {
   }
 }
 
-function faceText({ tracking }: Speaker): string {
-  if (tracking.step === 'failed') return 'Face not tracked';
-  if (tracking.step !== 'done') return `Face ${percent(tracking.progress)}`;
-  const gaps = tracking.track.faceless.filter((g) => g.to - g.from >= SHORTEST_GAP).length;
+function faceText({ tracking, duration }: Speaker): string {
+  const { step, track } = tracking;
+  if (step === 'failed') return 'Face not tracked';
+  if (step !== 'done') return `Face ${percent(tracking.progress)}`;
+  const faceless = track.faceless.filter((g) => g.to - g.from >= SHORTEST_GAP);
+  const gaps = faceless.length + track.missing(duration).length;
   return gaps ? `Face tracked, ${gaps} gap${gaps > 1 ? 's' : ''}` : 'Face tracked';
 }

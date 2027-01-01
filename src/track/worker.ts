@@ -22,6 +22,8 @@ import { createTracker, resultToFrame } from './tracker';
 const RUN_UP = 1;
 const PICTURE_WIDTH = 960;
 const REPORT_INTERVAL_MS = 100;
+/** Time for a graphics driver to come back before the decoder is tried again. */
+const CRASH_PAUSE_MS = 3000;
 
 /** The outline is drawn from these points only; the full mesh would be four times as much. */
 const LINES = [
@@ -140,7 +142,9 @@ async function* picturesOf(
       }
       return;
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
+      // A damaged key frame is no key frame any more. Decoders call that a DataError.
+      const { name } = e as Error;
+      if (name !== 'EncodingError' && name !== 'DataError') throw e;
       // Decoders crash, too. Only a place that fails twice is damaged.
       const damaged = last - failedAt < 1;
       failedAt = last;
@@ -149,7 +153,10 @@ async function* picturesOf(
           (await packets.getKeyPacket(Math.max(start, last), checked)) ??
           (await packets.getFirstKeyPacket(checked));
         start = (key && (await packets.getNextKeyPacket(key, checked)))?.timestamp ?? Infinity;
-      } else start = last;
+      } else {
+        start = last;
+        await new Promise((resolve) => setTimeout(resolve, CRASH_PAUSE_MS));
+      }
     }
   }
 }

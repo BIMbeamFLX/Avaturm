@@ -138,7 +138,7 @@ export class Session {
             this.onprogress();
           }, 500);
         };
-        if (this.time > 0) speaker.seek(this.time);
+        if (this.playing || this.time > 0) speaker.seek(this.time);
         this.speakers.push(speaker);
         this.talk = null;
         this.selected ??= speaker;
@@ -234,9 +234,11 @@ export class Session {
     this.onchange();
   }
 
-  /** Call once per animation frame: moves the pictures to what is heard. */
+  /**
+   * Call once per animation frame: moves the pictures to what is heard. After Pause, too: the sound
+   * that is on its way to the loudspeaker is still to come.
+   */
   tick(): void {
-    if (!this.playing) return;
     const { time } = this;
     for (const speaker of this.speakers) speaker.tick(time);
   }

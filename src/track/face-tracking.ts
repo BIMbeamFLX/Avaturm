@@ -160,7 +160,7 @@ export class FaceTracking {
   private finish(): void {
     if (!this.info || this.workers.size > 0 || this.started < this.stretches.length) return;
     if (this.track.frames === 0) {
-      this.fail('The video has no pictures.');
+      this.fail('None of its pictures can be decoded.');
       return;
     }
     const { width, height } = this.info;

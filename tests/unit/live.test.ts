@@ -54,6 +54,14 @@ describe('LiveTrack', () => {
     ]);
   });
 
+  it('knows where pictures are missing, in the middle and at the end', () => {
+    expect(track.missing(103 / 25 + 0.9)).toEqual([{ from: 20 / 25, to: 100 / 25 }]);
+    expect(track.missing(10)).toEqual([
+      { from: 20 / 25, to: 100 / 25 },
+      { from: 103 / 25, to: 10 },
+    ]);
+  });
+
   it.each([24, 25, 29.97, 30, 60])('gives every picture its own face at %f fps', (fps) => {
     const steady = new LiveTrack();
     steady.append(batch(0, Array(250).fill(true), fps));

@@ -108,11 +108,14 @@ async function pump(current: NonNullable<typeof pictures>, own: number): Promise
   }
 }
 
-/** Starting afresh saves work only at a keyframe that still lies ahead. */
+/**
+ * Starting afresh saves work only at a keyframe that still lies ahead. Files mark some at which
+ * a browser cannot start: with those it would fall behind again and again.
+ */
 async function skipTo(time: number): Promise<void> {
   const own = run;
   const { packets } = await sinks;
-  const key = await packets.getKeyPacket(time, { metadataOnly: true }).catch(() => null);
+  const key = await packets.getKeyPacket(time, { verifyKeyPackets: true }).catch(() => null);
   if (key && key.timestamp > last && own === run && !opening) await open(time);
 }
 

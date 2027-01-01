@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PictureFeed } from '../../src/video/picture-feed';
 
 const FRAME = 0.04;
-/** Every tenth picture is a keyframe. */
+/** Every tenth picture is marked as a keyframe. */
 const KEY = 10;
+/** At every one of these the decoder can really start. */
+let trueKey = KEY;
 /** Pictures before the first one are missing. */
 let firstPicture = 0;
 /** This one cannot be decoded, nor can those behind it up to the next keyframe. */
@@ -27,13 +29,16 @@ vi.mock('mediabunny', () => ({
     getPrimaryVideoTrack = async () => ({});
   },
   EncodedPacketSink: class {
-    getKeyPacket = async (t: number) => ({ timestamp: (number(t) - (number(t) % KEY)) * FRAME });
+    async getKeyPacket(t: number, options?: { verifyKeyPackets?: boolean }) {
+      const distance = options?.verifyKeyPackets ? trueKey : KEY;
+      return { timestamp: (number(t) - (number(t) % distance)) * FRAME };
+    }
   },
   VideoSampleSink: class {
     async *samples(from: number) {
       opened.push(number(from));
       const first = Math.max(firstPicture, number(from));
-      for (let i = first - (first % KEY); i < 200; i++) {
+      for (let i = first - (first % trueKey); i < 200; i++) {
         if (i === broken) throw new Error('This picture is broken.');
         if (i >= first) yield picture(i);
       }
@@ -67,7 +72,7 @@ const play = async (from: number, to: number) => {
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['performance'] });
-  [firstPicture, broken, opened, alive, shown] = [0, -1, [], 0, []];
+  [firstPicture, trueKey, broken, opened, alive, shown] = [0, KEY, -1, [], 0, []];
   let worker: FakeWorker;
   vi.stubGlobal('self', {
     postMessage: (data: unknown) => queueMicrotask(() => worker.onmessage({ data })),
@@ -127,6 +132,17 @@ describe('PictureFeed', () => {
     await play(65, 67);
     expect(opened).toEqual([0, 65]);
     expect(shown.slice(-2)).toEqual([66, 67]);
+  });
+
+  it('does not start afresh at a keyframe that is only marked as one', async () => {
+    trueKey = 100;
+    await jump(0);
+    await play(0, 1);
+    await play(65, 67);
+    expect(opened).toEqual([0]);
+    await play(105, 106);
+    expect(opened).toEqual([0, 105]);
+    expect(shown.at(-1)).toBe(106);
   });
 
   it('does not hoard pictures, however often it leaves some out', async () => {

@@ -22,6 +22,13 @@ let looked: number[] = [];
 let sight: object = NOBODY;
 /** Pictures at which the decoder stops, and how often each of them still does. */
 let broken = new Map<number, number>();
+let trouble = 'EncodingError';
+/** Waiting is over at once here. How long it would have taken: */
+let waited: number[] = [];
+vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => {
+  waited.push(ms);
+  setImmediate(then);
+});
 
 vi.mock('mediabunny', () => {
   const indexAt = (t: number) => TIMES.findLastIndex((time) => time <= t + 1e-9);
@@ -50,7 +57,7 @@ vi.mock('mediabunny', () => {
           const left = broken.get(i) ?? 0;
           if (left > 0) {
             broken.set(i, left - 1);
-            throw new DOMException('Decoding error.', 'EncodingError');
+            throw new DOMException('Decoding error.', trouble);
           }
           if (i >= first) yield { timestamp: TIMES[i], draw() {}, close() {} };
         }
@@ -113,7 +120,7 @@ async function times(...stretches: [number, number][]): Promise<number[]> {
 const rounded = (pictures: readonly number[]) => pictures.map((t) => Number(t.toFixed(6)));
 
 beforeEach(() => {
-  [looked, sight, broken] = [[], NOBODY, new Map()];
+  [looked, sight, broken, trouble, waited] = [[], NOBODY, new Map(), 'EncodingError', []];
 });
 
 it('gives every picture to exactly one stretch', async () => {
@@ -143,7 +150,8 @@ it('joins the right points of the face', async () => {
   });
 });
 
-it('goes on at the next key frame behind a damaged picture', async () => {
+it.each(['EncodingError', 'DataError'])('goes on behind damage that ends in a %s', async (name) => {
+  trouble = name;
   for (const i of [0, 130, 131, 2999]) broken.set(i, Infinity);
   const good = (i: number) => i >= 50 && (i < 130 || i >= 150) && i < 2999;
   const expected = rounded(TIMES.filter((_, i) => good(i)));
@@ -154,8 +162,15 @@ it('goes on at the next key frame behind a damaged picture', async () => {
   );
 });
 
-it('loses nothing when the decoder has only crashed', async () => {
+it('loses nothing when the decoder has only crashed, and gives it time to come back', async () => {
   broken.set(130, 1);
   broken.set(700, 1);
   expect(await times([0, 60])).toEqual(rounded(TIMES.slice(1, 1501)));
+  expect(waited.filter((ms) => ms >= 1000)).toEqual([3000, 3000]);
+});
+
+it('does not take other troubles for damage', async () => {
+  trouble = 'NotSupportedError';
+  broken.set(130, 1);
+  await expect(track(0, 60)).rejects.toThrow('Decoding error.');
 });
