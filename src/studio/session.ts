@@ -212,7 +212,8 @@ export class Session {
 
   setVoice(speaker: Speaker, voice: Partial<VoiceSettings>): void {
     speaker.voice = { ...speaker.voice, ...voice };
-    speaker.edited = true;
+    // Without sound, there is no voice to lose.
+    speaker.edited ||= speaker.hasSound;
     this.updateChannels();
     // What lies ready for Play still has the old voice.
     if (!this.playing) this.seekSound(this.time);

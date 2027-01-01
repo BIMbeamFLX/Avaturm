@@ -288,7 +288,7 @@ export class Panel {
       const { speaker } = this;
       // The second click of a double click would hit the next speaker.
       if (!speaker || e.detail > 1) return;
-      const question = `Remove ${speaker.name}? The voice and any unsaved face track will be lost.`;
+      const question = `Remove ${speaker.name}? Voice, start and any unsaved face track will be lost.`;
       if (!session.isUnsaved(speaker) || confirm(question)) session.remove(speaker);
     });
 

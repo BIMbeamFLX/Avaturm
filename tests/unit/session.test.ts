@@ -338,6 +338,8 @@ describe('two speakers', () => {
   it('warns for the start of a recording without sound, until a video shows it', async () => {
     for (const s of [first, second]) set(s, { step: 'done', saved: true });
     Object.assign(first, { hasSound: false });
+    session.setVoice(first, { pitch: -4 });
+    expect(session.unsaved).toBe(false);
     session.setOffset(first, 2);
     await session.export('audio');
     expect(session.unsaved).toBe(true);
