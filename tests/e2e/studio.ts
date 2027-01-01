@@ -10,7 +10,7 @@ export async function openStudio(page: Page, recordings: Recording[], query = ''
 }
 
 export async function waitUntilTracked(page: Page): Promise<void> {
-  await expect(page.locator('#save')).toHaveText('Save tracks', { timeout: 45_000 });
+  await expect(page.locator('#save')).toHaveText('Save face tracks', { timeout: 45_000 });
 }
 
 /** Seconds at which the playhead stands. */

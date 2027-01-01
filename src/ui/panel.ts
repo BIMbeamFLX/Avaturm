@@ -8,35 +8,51 @@ import {
   VOICE_PRESETS,
   type VoiceKey,
 } from '../voice/settings';
-import { byId, find, fitInput, setText } from './dom';
+import { byId, find, fitInput, fromTemplate, setText } from './dom';
 import { FaceValues } from './face-values';
-import { clock, percent, signed } from './numbers';
+import { clamp, clock, signed } from './numbers';
 
-interface SliderText {
-  key: VoiceKey;
-  label: string;
-  step: number;
-  text: (value: number) => string;
-  /** What the two ends mean. */
-  ends?: [low: string, high: string];
-}
-
-const semitones = (v: number) => `${signed(v)} semitones`;
-
-const SLIDERS: readonly SliderText[] = [
-  { key: 'pitch', label: 'Pitch', step: 0.5, text: semitones },
+/** The faders in the order of the signal. Marks are written beside the first one of a group. */
+const BANK: readonly { unit: string; marks: number[]; faders: [VoiceKey, string, string?][] }[] = [
   {
-    key: 'formant',
-    label: 'Formant',
-    step: 0.5,
-    text: semitones,
-    ends: ['big throat', 'small throat'],
+    unit: 'semitones',
+    marks: [12, 6, 0, -6, -12],
+    faders: [
+      ['pitch', 'Pitch'],
+      ['formant', 'Formant', 'Down for a bigger throat, up for a smaller one. '],
+    ],
   },
-  { key: 'robot', label: 'Robot', step: 0.01, text: percent },
-  { key: 'radio', label: 'Radio', step: 0.01, text: percent },
-  { key: 'room', label: 'Room', step: 0.01, text: percent },
-  { key: 'level', label: 'Level', step: 0.5, text: (v) => `${signed(v)} dB` },
+  {
+    unit: 'percent',
+    marks: [],
+    faders: [
+      ['robot', 'Robot'],
+      ['radio', 'Radio'],
+      ['room', 'Room'],
+    ],
+  },
+  { unit: 'decibels', marks: [12, 0, -12, -24], faders: [['level', 'Level']] },
 ];
+const STEPS: Record<VoiceKey, number> = {
+  pitch: 0.5,
+  formant: 0.5,
+  robot: 0.01,
+  radio: 0.01,
+  room: 0.01,
+  level: 0.5,
+};
+/** How much of its way a fader goes per second at most: about as fast as the motor of a desk. */
+const MOTOR = 3;
+
+interface Fader {
+  key: VoiceKey;
+  unit: string;
+  slot: HTMLElement;
+  input: HTMLInputElement;
+  output: HTMLElement;
+  /** Where the cap is right now. */
+  shown: number;
+}
 
 /** Move the focus inside a group of buttons with the arrow keys, and press what it lands on. */
 function arrowKeys(root: HTMLElement): void {
@@ -52,6 +68,11 @@ function arrowKeys(root: HTMLElement): void {
   });
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+const textIn = (tag: string, text: string) =>
+  Object.assign(document.createElement(tag), { textContent: text });
+
 /** Everything about the selected speaker: voice, face and video. */
 export class Panel {
   private readonly root = byId('panel');
@@ -61,14 +82,15 @@ export class Panel {
   private readonly face = byId('face');
   private readonly values = new FaceValues();
   private readonly presets: ReadonlyMap<string, HTMLElement>;
-  private readonly sliders: { slider: SliderText; input: HTMLInputElement; output: HTMLElement }[];
+  private readonly faders: Fader[] = [];
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private speaker: Speaker | null = null;
   private lamp = '';
 
   constructor(private readonly session: Session) {
     this.presets = new Map(PRESET_NAMES.map((name) => [name, this.buildPreset(name)]));
     byId('presets').append(...this.presets.values());
-    this.sliders = SLIDERS.map((slider) => this.buildSlider(slider));
+    for (const group of BANK) this.buildGroup(group);
     arrowKeys(byId('presets'));
     arrowKeys(byId('tabs'));
     for (const tab of this.tabs) tab.addEventListener('click', () => this.open(tab.dataset.tab!));
@@ -100,14 +122,6 @@ export class Panel {
       button.setAttribute('aria-checked', String(name === preset));
       button.tabIndex = name === (preset ?? PRESET_NAMES[0]) ? 0 : -1;
     }
-    for (const { slider, input, output } of this.sliders) {
-      const value = speaker.voice[slider.key];
-      const { min, max } = VOICE_LIMITS[slider.key];
-      input.value = String(value);
-      input.style.setProperty('--value', String((value - min) / (max - min)));
-      input.setAttribute('aria-valuetext', slider.text(value));
-      setText(output, slider.text(value));
-    }
     const held = bypassed === speaker;
     this.root.dataset.original = held ? 'on' : 'off';
     this.original.setAttribute('aria-pressed', String(held));
@@ -115,13 +129,15 @@ export class Panel {
       find(this.original, 'span'),
       held ? 'This is the original' : 'Hold to hear the original',
     );
-    this.tick();
+    this.tick(0);
   }
 
   /** Call once per animation frame: shows the face of the moment on the picture. */
-  tick(): void {
+  tick(elapsed: number): void {
     const { speaker } = this;
-    if (!speaker || this.face.offsetParent === null) return;
+    if (!speaker) return;
+    this.moveFaders(speaker, elapsed);
+    if (this.face.offsetParent === null) return;
     const { face, id, shownAt } = speaker;
     const state = face ? 'seen' : String(face);
     this.values.show(face, `${id} ${shownAt} ${state}`, this.lamp);
@@ -144,7 +160,12 @@ export class Panel {
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'radio');
-    button.textContent = name;
+    const use = document.createElementNS(SVG, 'use');
+    use.setAttribute('href', `#v-${name.toLowerCase()}`);
+    const picture = document.createElementNS(SVG, 'svg');
+    picture.setAttribute('aria-hidden', 'true');
+    picture.append(use);
+    button.append(picture, name);
     button.addEventListener('click', () => {
       if (!this.speaker) return;
       const { level } = this.speaker.voice;
@@ -153,33 +174,69 @@ export class Panel {
     return button;
   }
 
-  private buildSlider(slider: SliderText) {
-    const { key, label, step, ends } = slider;
-    const { min, max } = VOICE_LIMITS[key];
-    const row = document.createElement('label');
-    row.className = 'slider';
-    const title = document.createElement('span');
-    title.textContent = label;
-    const input = document.createElement('input');
-    Object.assign(input, { type: 'range', min, max, step, title: 'Double-click for neutral' });
-    input.dataset.from = min < 0 ? 'middle' : 'edge';
-    input.style.setProperty('--neutral', String((NATURAL[key] - min) / (max - min)));
-    const output = document.createElement('output');
-    row.append(title, input, output);
-    if (ends) {
-      const small = document.createElement('small');
-      small.append(
-        ...ends.map((text) => Object.assign(document.createElement('span'), { textContent: text })),
-      );
-      row.append(small);
+  private buildGroup({ unit, marks, faders }: (typeof BANK)[number]): void {
+    const group = document.createElement('div');
+    group.className = 'group';
+    for (const [i, [key, label, hint = '']] of faders.entries()) {
+      const fader = fromTemplate('fader');
+      const { min, max } = VOICE_LIMITS[key];
+      const [input, slot] = [find<HTMLInputElement>(fader, 'input'), find(fader, '.slot')];
+      Object.assign(input, {
+        min,
+        max,
+        step: STEPS[key],
+        title: `${hint}Double-click for neutral.`,
+      });
+      setText(find(fader, 'span'), label);
+      slot.style.setProperty('--neutral', String((NATURAL[key] - min) / (max - min)));
+      slot.style.setProperty('--steps', String(marks.length ? marks.length - 1 : 4));
+      const own: Fader = { key, unit, slot, input, output: find(fader, 'output'), shown: NaN };
+      const set = (value: number) => {
+        // The hand is faster than the motor.
+        own.shown = value;
+        this.showFader(own);
+        if (this.speaker) this.session.setVoice(this.speaker, { [key]: value });
+      };
+      input.addEventListener('input', () => set(input.valueAsNumber));
+      input.addEventListener('dblclick', () => set(NATURAL[key]));
+      this.faders.push(own);
+      group.append(fader);
+      if (i > 0 || !marks.length) continue;
+      const scale = document.createElement('div');
+      scale.className = 'marks';
+      scale.append(...marks.map((m) => textIn('span', signed(m))));
+      group.append(scale);
     }
-    const set = (value: number) => {
-      if (this.speaker) this.session.setVoice(this.speaker, { [key]: value });
-    };
-    input.addEventListener('input', () => set(input.valueAsNumber));
-    input.addEventListener('dblclick', () => set(NATURAL[key]));
-    byId('sliders').append(row);
-    return { slider, input, output };
+    group.append(textIn('small', unit));
+    byId('bank').append(group);
+  }
+
+  /** The caps travel: to a preset, to another speaker, and home while the original is heard. */
+  private moveFaders(speaker: Speaker, elapsed: number): void {
+    const held = this.session.bypassed === speaker;
+    for (const fader of this.faders) {
+      const { key, shown } = fader;
+      const goal = held && key !== 'level' ? NATURAL[key] : speaker.voice[key];
+      if (shown === goal) continue;
+      const { min, max } = VOICE_LIMITS[key];
+      const way = (goal - shown) / (max - min);
+      const step = clamp(way * (1 - Math.exp(-14 * elapsed)), -MOTOR * elapsed, MOTOR * elapsed);
+      const there = Number.isNaN(shown) || this.calm.matches || Math.abs(way - step) < 0.003;
+      fader.shown = there ? goal : shown + step * (max - min);
+      // On its way the cap also stops between the steps.
+      fader.input.step = there ? String(STEPS[key]) : 'any';
+      this.showFader(fader);
+    }
+  }
+
+  private showFader({ key, unit, slot, input, output, shown }: Fader): void {
+    const { min, max } = VOICE_LIMITS[key];
+    input.value = String(shown);
+    slot.style.setProperty('--value', String((shown - min) / (max - min)));
+    const text =
+      unit === 'percent' ? String(Math.round(shown * 100)) : signed(Math.round(shown * 2) / 2);
+    setText(output, text);
+    input.setAttribute('aria-valuetext', `${text} ${unit}`);
   }
 
   private listen(): void {

@@ -51,7 +51,12 @@ function setProgress(button: HTMLElement, text: string, share: number): void {
 
 function render(): void {
   const { speakers, playing, tracked, exporting: exported } = session;
-  document.body.dataset.state = speakers.length > 0 ? 'working' : 'empty';
+  const state = speakers.length > 0 ? 'working' : 'empty';
+  if (state !== document.body.dataset.state) {
+    document.body.dataset.state = state;
+    // What had the focus is gone with the old screen.
+    (speakers.length > 0 ? byId('play') : files).focus();
+  }
   document.body.dataset.speakers = String(speakers.length);
   document.body.dataset.air = playing ? 'on' : 'off';
   setText(byId('sign'), playing ? 'On air' : 'Off air');
@@ -64,7 +69,7 @@ function render(): void {
   save.hidden = tracked === null && speakers.every((s) => !s.tracking.result);
   setProgress(
     save,
-    tracked === null ? 'Save tracks' : `Tracking ${percent(tracked)}`,
+    tracked === null ? 'Save face tracks' : `Tracking ${percent(tracked)}`,
     tracked ?? 0,
   );
   exporting.hidden = speakers.every((s) => !s.hasSound);
@@ -101,7 +106,7 @@ function frame(now: number): void {
   if (session.playing) timeline.view.follow(session.time, Math.max(0, last - elapsed));
   stage.tick(channels, elapsed);
   timeline.tick(channels);
-  panel.tick();
+  panel.tick(elapsed);
   setText(byId('time'), clock(session.time));
   mixLevel = Math.max(onMeter(master), mixLevel - elapsed * 1.3);
   mixPeak = Math.max(mixLevel, mixPeak - elapsed * 0.12);
@@ -173,7 +178,6 @@ title.addEventListener('keydown', (e) => {
 });
 fitInput(title);
 
-volume.dataset.from = 'edge';
 const setVolume = () => {
   const share = volume.valueAsNumber / 100;
   volume.style.setProperty('--value', String(share));

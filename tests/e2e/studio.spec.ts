@@ -89,17 +89,17 @@ test('changes a voice without moving it', async ({ page, context }) => {
   await withoutSaveDialog(page);
   await openStudio(page, [await makeRecording(context, 'anna.mkv', 140)]);
   const presets = page.locator('#presets');
-  const pitch = page.locator('#sliders').getByLabel('Pitch');
+  const pitch = page.locator('#bank').getByLabel('Pitch');
   await expect(presets.getByRole('radio', { name: 'Natural' })).toBeChecked();
   await presets.getByRole('radio', { name: 'Deep' }).click();
   await expect(presets.getByRole('radio', { name: 'Deep' })).toBeChecked();
-  const semitones = Number(await pitch.inputValue());
-  expect(semitones).toBeLessThan(-2);
+  // The fader travels there by itself.
+  await expect(pitch).toHaveValue('-4');
 
   const [left] = (await readWav(await exportAudio(page))).channels;
   expect(left).toHaveLength(CLIP_SECONDS * RATE);
   for (const [from, to] of SOUND.hums) {
-    const expected = 140 * 2 ** (semitones / 12);
+    const expected = 140 * 2 ** (-4 / 12);
     expect(pitchOf(left!, from + 0.15, to - 0.1) / expected).toBeCloseTo(1, 1);
     // It starts and ends when the lips do.
     const loud = (t: number) => {
@@ -114,7 +114,7 @@ test('changes a voice without moving it', async ({ page, context }) => {
     ]);
   }
 
-  // A slider away from the preset: none is chosen. A double click brings the slider home.
+  // A fader away from the preset: none is chosen. A double click brings the fader home.
   await pitch.focus();
   await page.keyboard.press('ArrowUp');
   await expect(presets.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -126,11 +126,15 @@ test('lets the original through while the button is held', async ({ page, contex
   await openStudio(page, [await makeRecording(context, 'anna.webm')]);
   await page.getByRole('radio', { name: 'Robot' }).click();
   const button = page.locator('#original');
+  const robot = page.locator('#bank').getByLabel('Robot');
+  await expect(robot).toHaveValue('1');
   await button.hover();
   await page.mouse.down();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toHaveText('This is the original');
+  await expect(robot).toHaveValue('0');
   await page.mouse.up();
   await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(robot).toHaveValue('1');
 });
 
 test('writes to the place the user has chosen', async ({ page, context, browserName }) => {

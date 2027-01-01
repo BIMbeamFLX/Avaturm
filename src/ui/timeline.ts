@@ -1,4 +1,5 @@
 import { PEAKS_PER_SECOND } from '../audio/format';
+import { findTurns } from '../studio/conversation';
 import type { Session } from '../studio/session';
 import type { Speaker } from '../studio/speaker';
 import type { Span } from '../track/live';
@@ -166,7 +167,7 @@ export class Timeline {
       c.fillRect(0, top, width, 1);
     });
     this.drawRuler(true);
-    const { passages, turns, loud } = session.conversation;
+    const { passages, loud } = session.conversation;
     heads.forEach(({ speaker, mark }, i) => {
       c.fillStyle = mark;
       c.globalAlpha = session.isHeard(speaker) ? 1 : 0.4;
@@ -174,7 +175,8 @@ export class Timeline {
       c.globalAlpha = 1;
       this.drawFace(speaker, i);
     });
-    this.thread = new Thread(turns, (t) => this.x(t), width);
+    const heard = passages.map((own, i) => (session.isHeard(heads[i]!.speaker) ? own : []));
+    this.thread = new Thread(findTurns(heard), (t) => this.x(t), width);
     this.thread.draw(c, (i) => this.y(i), this.ink, this.bright);
     this.overview.draw(
       heads.map((h) => h.mark),
@@ -195,6 +197,7 @@ export class Timeline {
     c.clearRect(0, 0, width, ruler);
     c.font = "450 13px 'Radio Canada'";
     c.textBaseline = 'middle';
+    c.textAlign = 'center';
     const last = Math.min(this.timeAt(width), view.duration);
     for (let n = Math.max(0, Math.ceil(this.timeAt(0) / minor)); n * minor <= last + 1e-6; n++) {
       const time = n * minor;
@@ -210,11 +213,11 @@ export class Timeline {
         c.globalAlpha = 1;
       }
       const label = clock(time);
-      const end = px + 5 + c.measureText(label).width;
+      const half = c.measureText(label).width / 2;
       // Make way for the playhead.
-      if (end > width - 4 || (head > px - 8 && head < end + 9)) continue;
+      if (px + half > width || Math.abs(px - head) < half + 9) continue;
       c.fillStyle = this.ink2;
-      c.fillText(label, px + 5, ruler / 2 - 1);
+      c.fillText(label, px, ruler / 2 - 2);
     }
   }
 

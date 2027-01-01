@@ -40,7 +40,7 @@ export class Stage {
     new ResizeObserver(() => {
       this.wall.resize();
       this.wallIsDrawn = false;
-      for (const tile of this.tiles) this.place(tile);
+      for (const tile of this.tiles) this.place(tile, 'none');
     }).observe(this.root);
   }
 
@@ -110,7 +110,7 @@ export class Stage {
   }
 
   /** Fill the tile with the picture and keep the face in the middle, as far as the picture goes. */
-  private place({ speaker, root, frame }: Tile): void {
+  private place({ speaker, root, frame }: Tile, transition = ''): void {
     const { clientWidth: width, clientHeight: height } = root;
     const { canvas, tracking } = speaker;
     const scale = Math.max(width / canvas.width, height / canvas.height);
@@ -120,6 +120,7 @@ export class Stage {
     const step = Math.max(8, width / 24);
     const left = clamp(Math.round((width * 0.5 - w * x) / step) * step, width - w, 0);
     const top = clamp(Math.round((height * 0.44 - h * y) / step) * step, height - h, 0);
+    frame.style.transition = transition;
     frame.style.width = `${w}px`;
     frame.style.height = `${h}px`;
     frame.style.transform = `translate(${left}px, ${top}px)`;

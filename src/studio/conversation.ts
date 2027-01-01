@@ -14,7 +14,6 @@ export interface Turn extends Passage {
 
 export interface Conversation {
   passages: Passage[][];
-  turns: Turn[];
   /** Per speaker the peak 1..255 that speech reaches. Quiet recordings have small numbers. */
   loud: number[];
 }
@@ -50,7 +49,7 @@ export function listen(voices: readonly { peaks: Uint8Array; offset: number }[])
       });
     }),
   );
-  return { passages, turns: findTurns(passages), loud: speech.map((s) => s.loud) };
+  return { passages, loud: speech.map((s) => s.loud) };
 }
 
 function coarse(peaks: Uint8Array): Uint8Array {
@@ -91,7 +90,8 @@ function findPassages(length: number, start: number, speaks: (i: number) => bool
   return found.filter(({ from, to }) => to - from >= SHORTEST_PASSAGE);
 }
 
-function findTurns(passages: readonly Passage[][]): Turn[] {
+/** Who has the word when, out of the passages of every speaker. */
+export function findTurns(passages: readonly Passage[][]): Turn[] {
   const all = passages.flatMap((own, lane) => own.map((p) => ({ ...p, lane })));
   const turns: Turn[] = [];
   for (const next of all.sort((a, b) => a.from - b.from)) {

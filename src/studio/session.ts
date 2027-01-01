@@ -3,6 +3,7 @@ import type { Status } from '../audio/messages';
 import { Player } from '../audio/player';
 import { clampVoice, NATURAL, type VoiceSettings } from '../voice/settings';
 import { type Conversation, listen } from './conversation';
+import { namesOf } from './names';
 import { download, exportAudio, fileName } from './save';
 import { Speaker } from './speaker';
 
@@ -99,6 +100,7 @@ export class Session {
   }
 
   private async open(files: readonly File[]): Promise<void> {
+    const names = namesOf(files.map((file) => file.name));
     for (const [i, file] of files.entries()) {
       if (this.speakers.length >= MAX_SPEAKERS) {
         const more = files.length - i - 1;
@@ -109,7 +111,7 @@ export class Session {
       const taken = new Set(this.speakers.map((s) => s.colour));
       const colour = [0, 1, 2, 3].find((c) => !taken.has(c)) ?? 0;
       try {
-        const speaker = await Speaker.open(file, this.nextId++, colour);
+        const speaker = await Speaker.open(file, names[i]!, this.nextId++, colour);
         speaker.ontracking = () => this.onprogress();
         speaker.onsound = () => {
           this.talk = null;

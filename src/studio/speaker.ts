@@ -92,9 +92,7 @@ export class Speaker {
     };
   }
 
-  static async open(file: File, id: number, colour: number): Promise<Speaker> {
-    const base = file.name.replace(/\.[^.]+$/, '');
-    const name = base.charAt(0).toUpperCase() + base.slice(1);
+  static async open(file: File, name: string, id: number, colour: number): Promise<Speaker> {
     const speaker = new Speaker(id, colour, file, name, await openMedia(file));
     speaker.feed.open(0);
     speaker.readWaveform();

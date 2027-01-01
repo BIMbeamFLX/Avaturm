@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PEAKS_PER_SECOND } from '../../src/audio/format';
-import { listen } from '../../src/studio/conversation';
+import { findTurns, listen } from '../../src/studio/conversation';
 
 type Part = [from: number, to: number, level: number];
 
@@ -36,9 +36,9 @@ describe('listen', () => {
   });
 
   it('hears nothing in a recording of hiss', () => {
-    const { passages, turns } = listen([{ peaks: recording(30, [], 3), offset: 0 }]);
+    const { passages } = listen([{ peaks: recording(30, [], 3), offset: 0 }]);
     expect(passages).toEqual([[]]);
-    expect(turns).toEqual([]);
+    expect(findTurns(passages)).toEqual([]);
   });
 
   it('does not take what leaks from one microphone into the other for speech', () => {
@@ -63,12 +63,12 @@ describe('listen', () => {
       [10, 14, 12],
     ]);
     const jonas = recording(12, [[2, 6, 160]]);
-    const { passages, turns } = listen([
+    const { passages } = listen([
       { peaks: anna, offset: 0 },
       { peaks: jonas, offset: 8 },
     ]);
     expect(passages.map(rounded)).toEqual([[[1, 5]], [[10, 14]]]);
-    expect(turns.map((t) => t.lane)).toEqual([0, 1]);
+    expect(findTurns(passages).map((t) => t.lane)).toEqual([0, 1]);
   });
 
   it('gives the word to whoever goes on, not to a remark', () => {
@@ -77,12 +77,12 @@ describe('listen', () => {
       [3, 4, 200],
       [7, 15, 200],
     ]);
-    const { turns } = listen([
+    const { passages } = listen([
       { peaks: anna, offset: 0 },
       { peaks: jonas, offset: 0 },
     ]);
-    expect(turns.map((t) => t.lane)).toEqual([0, 1]);
-    expect(rounded(turns)).toEqual([
+    expect(findTurns(passages).map((t) => t.lane)).toEqual([0, 1]);
+    expect(rounded(findTurns(passages))).toEqual([
       [1, 8],
       [7, 15],
     ]);
