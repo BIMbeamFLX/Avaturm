@@ -59,6 +59,8 @@ export async function exportEpisode(
   signal: AbortSignal,
   onprogress: (done: number) => void,
 ): Promise<boolean> {
+  // Without a dialog, the press has to show at once. Firefox first tries to encode a picture.
+  if (!window.showSaveFilePicker) onprogress(0);
   const kinds: Kind[] = cast ? await videoKinds() : ['wav'];
   const [kind] = kinds;
   if (!kind) {
@@ -137,6 +139,7 @@ function runExport(
   signal: AbortSignal,
   onprogress: (done: number) => void,
 ): Promise<ArrayBuffer | undefined> {
+  signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<ArrayBuffer | undefined>();
   const worker = new Worker(new URL('../export/export-worker.ts', import.meta.url), {
     type: 'module',
