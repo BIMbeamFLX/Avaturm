@@ -46,7 +46,7 @@ Start all recordings at the same time. If one was started late, set its start un
 | Home, End | To the start or the end |
 | 1 to 4 | Select a speaker |
 | M, S | Mute or solo the selected speaker |
-| ↑ ↓ | Move the fader that was used last by one step |
+| ↑ ↓ | Move the fader you have just used by one step |
 
 Hold **Hold to hear the original** to compare a changed voice with its recording. Double-click a
 fader for its neutral value. On the timeline, drag to move the playhead, turn the wheel to scroll
@@ -116,7 +116,8 @@ the usual video, sound and track files wherever they lie.
 ## How it works
 
 Workers read every recording, so the page stays smooth: once for the faces, once for the loudness on
-the timeline, and while it plays once for the sound and once for the pictures.
+the timeline, and while it plays once for the sound and once for the pictures. Recordings from
+browsers are read once more when they are opened, to give them an index.
 
 | Folder | What it does |
 |---|---|
