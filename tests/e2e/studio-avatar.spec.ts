@@ -62,12 +62,12 @@ const top = (page: Page) =>
     return xs.reduce((sum, x) => sum + x, 0) / xs.length / 100;
   });
 
+/** Jump, and wait for the picture of this moment. Behind Pause, a few others still come. */
 async function lookAt(page: Page, time: number): Promise<void> {
-  const before = await page.evaluate(() => window.drawn.length);
   const score = page.locator('#score');
   const { width } = (await score.boundingBox())!;
   await score.click({ position: { x: 14 + (width - 28) * (time / CLIP_SECONDS), y: 10 } });
-  await expect.poll(() => page.evaluate(() => window.drawn.length)).toBeGreaterThan(before);
+  await expect.poll(() => page.evaluate(() => window.drawn.at(-1)?.time)).toBeCloseTo(time, 1);
 }
 
 /** A point of the video in the first tile. The face is drawn in its middle, later right of it. */
@@ -119,10 +119,14 @@ test('the avatar does what the recording does, when it is heard', async ({
   const count = await page.evaluate(() => window.drawn.length);
   let opened = start + 1;
   while (opened < count && (await change(page, start, opened)) < mouth / 2) opened++;
-  const at = await page.evaluate((i) => window.drawn[i]?.time, opened);
-  info.annotations.push({ type: 'mouth opens at', description: `${at?.toFixed(3)} s` });
-  expect(at).toBeGreaterThan(0.9);
-  expect(at).toBeLessThan(1.12);
+  // It opens between these two pictures. On a busy computer they are far apart.
+  const [shut, open] = await page.evaluate(
+    (i) => [i - 1, i].map((n) => window.drawn[n]?.time),
+    opened,
+  );
+  info.annotations.push({ type: 'mouth opens at', description: `${open?.toFixed(3)} s` });
+  expect(open).toBeGreaterThan(0.9);
+  expect(shut).toBeLessThan(1.12);
 
   // The same moment always gives the same picture.
   await lookAt(page, 1.6);
