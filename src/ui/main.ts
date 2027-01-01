@@ -103,7 +103,6 @@ function render(): void {
   setText(find(byId('add'), 'span'), opening ? `Opening ${opening}` : 'Add speaker');
   setText(note, opening ? `Opening ${opening}` : invitation);
 
-  byId('go-live').hidden = state === 'empty';
   save.disabled = tracked !== null;
   save.hidden = tracked === null && speakers.every((s) => !s.tracking.result);
   setProgress(
