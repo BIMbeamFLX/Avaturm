@@ -1,4 +1,5 @@
 import { BLOCK, SAMPLE_RATE } from '../audio/format';
+import { Downmix } from './downmix';
 import { Radio } from './radio';
 import { Robot } from './robot';
 import { Room } from './room';
@@ -75,7 +76,10 @@ export class VoiceChain {
   private shifted = 0;
   private engineReadyIn = 0;
   private engineRuns = false;
+  /** Blocks since the last reset. */
+  private blocks = 0;
 
+  private readonly downmix = new Downmix();
   private readonly robot = new Robot();
   private readonly radio = new Radio();
   private readonly room = new Room();
@@ -108,16 +112,17 @@ export class VoiceChain {
     this.shifted = this.wantsShift() ? 1 : 0;
     this.engineRuns = this.shifted > 0;
     this.engineReadyIn = 0;
+    this.blocks = 0;
     this.engine.reset();
     this.engine.set(target.pitch, target.formant);
-    for (const part of [this.robot, this.radio, this.room]) part.reset();
+    for (const part of [this.downmix, this.robot, this.radio, this.room]) part.reset();
     for (const delay of [this.delayLeft, this.delayRight, this.aroundEngine]) delay.reset();
   }
 
   /** In place, BLOCK frames. */
   process(left: Float32Array, right: Float32Array): void {
     const { mono, wetLeft, wetRight, now, before, target } = this;
-    for (let i = 0; i < BLOCK; i++) mono[i] = 0.5 * (left[i]! + right[i]!);
+    this.downmix.process(left, right, mono);
     this.delayLeft.process(left);
     this.delayRight.process(right);
 
@@ -162,7 +167,10 @@ export class VoiceChain {
   private shift(mono: Float32Array): void {
     const { engine, shiftedMono, now, target } = this;
     const wanted = this.wantsShift();
-    if (wanted && !this.engineRuns) {
+    // The engine works in steps of two blocks. It keeps in step with an export, so that both
+    // sound the same.
+    const inStep = this.blocks++ % 2 === 0;
+    if (wanted && !this.engineRuns && inStep) {
       this.engineRuns = true;
       this.engineReadyIn = Math.ceil(engine.warmup / BLOCK);
       engine.reset();

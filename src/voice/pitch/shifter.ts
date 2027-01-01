@@ -73,7 +73,8 @@ export class PitchShifter implements PitchEngine {
     let i = this.mark;
     let to = this.next;
     const away = (k: number) => Math.abs(marks.position(k) - to);
-    while (i < last && away(i + 1) <= away(i)) i++;
+    // An octave up, every second grain is halfway between two marks. Rounding must not decide.
+    while (i < last && away(i + 1) <= away(i) + 1e-6) i++;
     const period = marks.period(i);
     if (!period) {
       // Not a voice: it stays in place.

@@ -76,6 +76,19 @@ describe('PitchShifter', () => {
     expect(distance(x, wanted)).toBeGreaterThan(5);
   });
 
+  it.each([
+    [250, 12, -12],
+    [300, 12, -6],
+  ])(
+    'keeps a voice of %i Hz as loud at the far ends, %i and %i semitones',
+    (hz, pitch, formant) => {
+      const x = vowel(hz, 30000);
+      expect(
+        Math.abs(db(rms(shift(x, pitch, formant), 9600, 26000) / rms(x, 9600, 26000))),
+      ).toBeLessThan(1);
+    },
+  );
+
   it.each([-9, 9])('leaves sounds without a voice where they are, at %i semitones', (pitch) => {
     const bursts = [7000, 15000, 21111];
     const x = new Float32Array(30000);
@@ -109,27 +122,33 @@ describe('PitchShifter', () => {
     expect(shift(x, -4, -2, used)).toEqual(shift(x, -4, -2));
   });
 
-  it('sounds the same after a jump as when played through, from the next pause on', () => {
-    const x = vowel(125, 90000).map((v, i) => (i % 24000 < 18000 ? v : 0));
-    const play = (from: number, frames: number) => {
-      const mixer = new Mixer([new VoiceChain(new PitchShifter())]);
-      mixer.set(0, { voice: { ...NATURAL, pitch: -4, formant: -2 }, audible: true });
-      const [start] = mixer.seek(from);
-      mixer.queue(0).push({ start: start!, left: x.slice(start), right: x.slice(start) });
-      mixer.queue(0).finish();
-      const out = new Float32Array(frames);
-      for (let at = 0; at < frames; ) {
-        const left = out.subarray(at, at + BLOCK);
-        if (mixer.process(left, new Float32Array(BLOCK))) at += BLOCK;
+  it.each([
+    [-4, -2],
+    [12, 0],
+  ])(
+    'sounds the same after a jump as in one go, from the next pause on, at %i and %i semitones',
+    (pitch, formant) => {
+      const x = vowel(143, 90000).map((v, i) => (i % 24000 < 18000 ? v : 0));
+      const play = (from: number, frames: number) => {
+        const mixer = new Mixer([new VoiceChain(new PitchShifter())]);
+        mixer.set(0, { voice: { ...NATURAL, pitch, formant }, audible: true });
+        const [start] = mixer.seek(from);
+        mixer.queue(0).push({ start: start!, left: x.slice(start), right: x.slice(start) });
+        mixer.queue(0).finish();
+        const out = new Float32Array(frames);
+        for (let at = 0; at < frames; ) {
+          const left = out.subarray(at, at + BLOCK);
+          if (mixer.process(left, new Float32Array(BLOCK))) at += BLOCK;
+        }
+        return out;
+      };
+      const whole = play(0, 76800);
+      for (const jump of [70, 131]) {
+        const from = 2 * BLOCK * jump;
+        const part = play(from, 38400);
+        const error = part.map((v, i) => Math.abs(v - whole[from + i]!));
+        expect(peak(error.slice(24000))).toBeLessThan(1e-4);
       }
-      return out;
-    };
-    const whole = play(0, 76800);
-    for (const jump of [70, 131]) {
-      const from = 2 * BLOCK * jump;
-      const part = play(from, 38400);
-      const error = part.map((v, i) => Math.abs(v - whole[from + i]!));
-      expect(peak(error.slice(24000))).toBeLessThan(1e-4);
-    }
-  });
+    },
+  );
 });

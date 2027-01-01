@@ -150,5 +150,5 @@ function bell(x: number): number {
 
 /** Factor that makes one power equal to another, within reason. */
 function louder(wanted: number, power: number): number {
-  return Math.max(0.5, Math.min(3, Math.sqrt(wanted / power)));
+  return Math.max(0.5, Math.min(6, Math.sqrt(wanted / power)));
 }

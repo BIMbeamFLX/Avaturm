@@ -21,12 +21,17 @@ const LATENCY = 777;
 
 type Change = { at: number; voice: Partial<VoiceSettings> };
 
-function run(x: Float32Array, voice: Partial<VoiceSettings>, changes: Change[] = []) {
+function run(
+  x: Float32Array,
+  voice: Partial<VoiceSettings>,
+  changes: Change[] = [],
+  rightSide = -0.5,
+) {
   const chain = new VoiceChain(fakeEngine(LATENCY, 0.5));
   chain.set({ ...NATURAL, ...voice });
   chain.reset();
   const left = x.slice();
-  const right = x.map((v) => -0.5 * v);
+  const right = x.map((v) => rightSide * v);
   const pending = [...changes];
   for (let i = 0; i + BLOCK <= x.length; i += BLOCK) {
     while (pending[0] && pending[0].at <= i) chain.set({ ...NATURAL, ...pending.shift()!.voice });
@@ -109,6 +114,11 @@ describe('Robot', () => {
 
   it('is silent when nobody speaks', () => {
     expect(peak(speak(new Float32Array(12800)))).toBe(0);
+  });
+
+  it('makes no tone of an offset or of rumble, which nobody hears', () => {
+    const x = sine(20, 48000, 0.01).map((v) => v + 0.01);
+    expect(db(rms(speak(x), 12000))).toBeLessThan(-60);
   });
 });
 
@@ -260,6 +270,42 @@ describe('VoiceChain', () => {
     ]);
     const from = 96000;
     expect(left.slice(from)).toEqual(x.slice(from - latency, -latency));
+  });
+
+  it('hears a recording whose right side is upside down', () => {
+    const x = vowel(130, 38400);
+    const level = (rightSide: number) => rms(run(x, { radio: 1 }, [], rightSide).left, 9600);
+    expect(db(level(-1) / level(1))).toBeCloseTo(0, 1);
+    expect(db(level(-0.7) / level(0.7))).toBeCloseTo(0, 1);
+  });
+
+  it('starts the pitch engine in step with an export, whenever a voice is chosen', () => {
+    for (const choice of [200, 201]) {
+      const engine = fakeEngine(LATENCY);
+      const resets: number[] = [];
+      let block = 0;
+      engine.reset = () => resets.push(block);
+      const chain = new VoiceChain(engine);
+      chain.reset();
+      for (; block < 300; block++) {
+        if (block === choice) chain.set({ ...NATURAL, pitch: 5 });
+        chain.process(new Float32Array(BLOCK), new Float32Array(BLOCK));
+      }
+      expect(resets).toHaveLength(2);
+      expect(resets[1]! % 2).toBe(0);
+    }
+  });
+
+  it('gets over broken samples in the recording', () => {
+    const x = noise(38400, 0.3);
+    x[9000] = Number.NaN;
+    x[9500] = Number.POSITIVE_INFINITY;
+    x[10000] = 1e30;
+    for (const name of PRESET_NAMES) {
+      const { left, right } = run(x, VOICE_PRESETS[name]);
+      expect(Math.max(peak(left), peak(right)), name).toBeLessThan(3);
+      expect([...left, ...right].every(Number.isFinite), name).toBe(true);
+    }
   });
 
   it('never produces a broken sample, whatever the settings', () => {

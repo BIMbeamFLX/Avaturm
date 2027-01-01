@@ -63,16 +63,21 @@ export class Robot {
   /** Turn the last N input samples into one pulse, starting at the current position. */
   private pulse(hop: number): void {
     const { fft, window, input, output, re, im, logRe, logIm, at } = this;
-    let energyIn = 0;
     for (let i = 0; i < N; i++) {
-      const v = input[(at + i) % N]! * window[i]!;
-      re[i] = v;
+      re[i] = input[(at + i) % N]! * window[i]!;
       im[i] = 0;
-      energyIn += v * v;
     }
-    if (energyIn < 1e-12) return;
-
     fft.forward(re, im);
+    // Offset and rumble, up to 70 Hz, are not the voice. Nobody hears them, but as a tone they hum.
+    let energyIn = 0;
+    for (let k = 2; k < N - 1; k++) energyIn += (re[k]! ** 2 + im[k]! ** 2) / N;
+    if (energyIn < 1e-12) return;
+    const lowest = Math.hypot(re[2]!, im[2]!);
+    for (const k of [0, 1, N - 1]) {
+      re[k] = lowest;
+      im[k] = 0;
+    }
+
     for (let k = 0; k < N; k++) {
       logRe[k] = 0.5 * Math.log(re[k]! * re[k]! + im[k]! * im[k]! + 1e-12);
       logIm[k] = 0;
