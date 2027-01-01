@@ -237,7 +237,7 @@ body {
 }
 
 .title {
-  min-width: 150px;
+  min-width: 100px;
   max-width: 42vw;
   margin-left: 4px;
   font-size: 16px;
