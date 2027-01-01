@@ -1,5 +1,13 @@
 import { FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny';
+import {
+  ALL_FORMATS,
+  BlobSource,
+  EncodedPacketSink,
+  Input,
+  type InputVideoTrack,
+  type VideoSample,
+  VideoSampleSink,
+} from 'mediabunny';
 import { BLENDSHAPE_NAMES } from './blendshapes';
 import { serializeFrames, type TrackFrame } from './format';
 import type { FrameBatch } from './live';
@@ -23,20 +31,18 @@ const LINES = [
 ];
 const OUTLINE = [...new Set(LINES.flatMap(({ start, end }) => [start, end]))];
 
-const scope = self as unknown as {
-  onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
-  postMessage(message: FromWorker, transfer?: Transferable[]): void;
-};
+const post = (message: FromWorker, transfer: Transferable[] = []) =>
+  self.postMessage(message, { transfer });
 
 let pictureWanted = false;
 
-scope.onmessage = ({ data }) => {
+self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'look') {
     pictureWanted = true;
     return;
   }
   run(data).catch((e: unknown) => {
-    scope.postMessage({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+    post({ type: 'error', message: e instanceof Error ? e.message : String(e) });
   });
 };
 
@@ -48,7 +54,7 @@ async function run(job: ToWorker & { type: 'start' }) {
   const width = await video.getDisplayWidth();
   const height = await video.getDisplayHeight();
   const { landmarker, delegate, isBlind } = await createTracker(job.modelUrl, job.delegate);
-  scope.postMessage({
+  post({
     type: 'info',
     width,
     height,
@@ -69,13 +75,13 @@ async function run(job: ToWorker & { type: 'start' }) {
   const report = () => {
     const batch = pack(frames.slice(frames.length - outlines.length), outlines);
     outlines.length = 0;
-    scope.postMessage(
+    post(
       { type: 'frames', batch },
       Object.values(batch).map((values) => values.buffer),
     );
   };
 
-  for await (const sample of new VideoSampleSink(video).samples(Math.max(0, from - RUN_UP), to)) {
+  for await (const sample of picturesOf(video, Math.max(0, from - RUN_UP), to)) {
     const t = sample.timestamp;
     if (t < 0 || t <= lastT) {
       sample.close();
@@ -100,14 +106,50 @@ async function run(job: ToWorker & { type: 'start' }) {
       const image = await createImageBitmap(canvas, {
         resizeWidth: Math.min(PICTURE_WIDTH, width),
       });
-      scope.postMessage({ type: 'picture', image, t }, [image]);
+      post({ type: 'picture', image, t }, [image]);
     }
     // Let messages in; detection itself never yields.
     await new Promise((resolve) => setTimeout(resolve));
   }
   landmarker.close();
   report();
-  scope.postMessage({ type: 'done', lines: new Blob([serializeFrames(frames)]) });
+  post({ type: 'done', lines: new Blob([serializeFrames(frames)]) });
+}
+
+/**
+ * The pictures of a stretch. Where one is damaged, those up to the next key frame are missing.
+ * Some may come twice.
+ */
+async function* picturesOf(
+  video: InputVideoTrack,
+  from: number,
+  to: number,
+): AsyncGenerator<VideoSample> {
+  const packets = new EncodedPacketSink(video);
+  const checked = { verifyKeyPackets: true };
+  let start = from;
+  let last = from;
+  let failedAt = -Infinity;
+  while (start < to) {
+    try {
+      for await (const sample of new VideoSampleSink(video).samples(start, to)) {
+        last = sample.timestamp;
+        yield sample;
+      }
+      return;
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
+      // Decoders crash, too. Only a place that fails twice is damaged.
+      const damaged = last - failedAt < 1;
+      failedAt = last;
+      if (damaged) {
+        const key =
+          (await packets.getKeyPacket(Math.max(start, last), checked)) ??
+          (await packets.getFirstKeyPacket(checked));
+        start = (key && (await packets.getNextKeyPacket(key, checked)))?.timestamp ?? Infinity;
+      } else start = last;
+    }
+  }
 }
 
 function pack(

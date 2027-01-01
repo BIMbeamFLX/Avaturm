@@ -1,6 +1,15 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pitchOf } from '../unit/signals';
-import { exportAudio, openStudio, parseWav, playhead, readWav, withoutSaveDialog } from './studio';
+import {
+  exportAudio,
+  openStudio,
+  parseWav,
+  playhead,
+  readWav,
+  savedFiles,
+  withoutSaveDialog,
+  withSaveDialog,
+} from './studio';
 import { CLIP_SECONDS, humAt, makeRecording, SOUND } from './synthetic-video';
 
 const RATE = SOUND.rate;
@@ -129,11 +138,7 @@ test('lets the original through while the button is held', async ({ page, contex
 
 test('writes to the place the user has chosen', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium has the dialog.');
-  // The dialog itself cannot be used in a test. A file in private storage stands in for the choice.
-  await page.addInitScript(() => {
-    window.showSaveFilePicker = async ({ suggestedName }) =>
-      (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
-  });
+  await withSaveDialog(page);
   await openStudio(page, [await makeRecording(context, 'anna.mkv', 140)]);
   await page.locator('#export').click();
   const read = () =>
@@ -154,8 +159,12 @@ test('writes to the place the user has chosen', async ({ page, context, browserN
   expect(largestError(left!, (n) => STEP * humAt(n, 140, SOUND))).toBe(0);
 });
 
-test('cancels an export and takes speakers off the table', async ({ page, context }) => {
-  await withoutSaveDialog(page);
+test('cancels an export and takes speakers off the table', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await withSaveDialog(page);
   await openStudio(page, [await makeRecording(context, 'anna.webm')]);
   // Hours of silence before the voice, so there is time to change one's mind.
   await page.locator('#tab-video').click();
@@ -164,9 +173,12 @@ test('cancels an export and takes speakers off the table', async ({ page, contex
   const button = page.locator('#export');
   await button.click();
   await expect(button).toHaveText(/Cancel, \d+ %/);
+  if (browserName === 'chromium') expect(await savedFiles(page)).toEqual(['Untitled episode.wav']);
   await button.click();
   await expect(button).toHaveText('Export audio');
   await expect(page.locator('#messages')).toBeEmpty();
+  // The place that was chosen is as empty as before.
+  if (browserName === 'chromium') await expect.poll(() => savedFiles(page)).toEqual([]);
 
   page.on('dialog', (dialog) => dialog.accept());
   await page.locator('#remove').click();

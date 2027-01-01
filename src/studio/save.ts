@@ -50,8 +50,7 @@ export async function exportAudio(
     try {
       await runExport({ ...job, handle }, signal, onprogress);
     } catch (e) {
-      // The dialog has created the file already. Nobody should take it for the episode.
-      await handle.remove?.().catch(() => {});
+      void removeEmpty(handle);
       throw e;
     }
     return;
@@ -60,6 +59,20 @@ export async function exportAudio(
   const data = await runExport({ ...job, handle }, signal, onprogress);
   const content = handle ? await handle.getFile() : new Blob(data ? [data] : []);
   download(new Blob([content], { type: 'audio/wav' }), name);
+}
+
+/** The dialog has created the file already. Nobody should take an empty one for the episode. */
+async function removeEmpty(handle: FileSystemFileHandle): Promise<void> {
+  // The worker that has just been stopped still holds the file for some 20 ms.
+  for (let tries = 0; tries < 20; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    try {
+      if ((await handle.getFile()).size === 0) await handle.remove?.();
+      return;
+    } catch {
+      // Once more.
+    }
+  }
 }
 
 /** Private windows of Firefox have no storage. The file is then built in memory. */

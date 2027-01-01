@@ -18,7 +18,7 @@ export interface Tracker {
   isBlind: () => boolean;
 }
 
-/** Load the face tracker, on the GPU if possible, else on the CPU. All files are local. */
+/** Load the face tracker. If the GPU does not work, the CPU takes over. All files are local. */
 export async function createTracker(modelUrl: string, preferred: Delegate): Promise<Tracker> {
   const create = async (delegate: Delegate): Promise<Tracker> => {
     const canvas = new OffscreenCanvas(1, 1);

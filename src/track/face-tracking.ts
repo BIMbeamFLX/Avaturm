@@ -12,6 +12,8 @@ const STRETCH_SECONDS = 60;
 
 /** How often one stretch is tried. A crash of the graphics driver takes tracker and decoder along. */
 const ATTEMPTS = 3;
+/** Every stretch loads the tracker again. So wait longer and longer for a network that has gone. */
+const pauseAfter = (attempt: number) => 1000 * 3 ** attempt;
 
 /**
  * The CPU is the default: integrated graphics, which browsers prefer on laptops, take three times
@@ -88,17 +90,26 @@ export class FaceTracking {
     const stretch = this.stretches[index]!;
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     this.workers.set(index, worker);
-    const dismiss = () => {
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    const end = () => {
+      clearTimeout(pause);
       worker.terminate();
       this.workers.delete(index);
       this.endings.delete(end);
-    };
-    const end = () => {
-      dismiss();
       resolve();
     };
     this.endings.add(end);
-    worker.onerror = (e) => this.fail(e.message || 'The tracker stopped.');
+    const tryAgain = (reason: string) => {
+      this.track.forget(stretch);
+      if (attempt === ATTEMPTS) return this.fail(reason);
+      worker.terminate();
+      pause = setTimeout(() => {
+        this.endings.delete(end);
+        this.hire(index, resolve, attempt + 1);
+      }, pauseAfter(attempt));
+      this.onchange();
+    };
+    worker.onerror = (e) => tryAgain(e.message || 'The tracker stopped.');
     worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
       switch (data.type) {
         case 'info':
@@ -115,18 +126,15 @@ export class FaceTracking {
           requestAnimationFrame(() => this.look());
           break;
         case 'done':
+          this.track.join(stretch);
           this.lines[index] = data.lines;
           end();
           this.look();
           this.finish();
           break;
         case 'error':
-          this.track.forget(stretch);
-          if (attempt === ATTEMPTS) this.fail(data.message);
-          else {
-            dismiss();
-            this.hire(index, resolve, attempt + 1);
-          }
+          tryAgain(data.message);
+          break;
       }
       this.onchange();
     };

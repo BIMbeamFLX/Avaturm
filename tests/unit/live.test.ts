@@ -4,7 +4,7 @@ import { type FrameBatch, LiveTrack } from '../../src/track/live';
 /** Two shapes, one outline point. The weight names the frame. */
 function batch(first: number, faces: boolean[], fps = 25): FrameBatch {
   return {
-    t: Float64Array.from(faces, (_, i) => (first + i) / fps),
+    t: Float64Array.from(faces, (_, i) => Number(((first + i) / fps).toFixed(6))),
     seen: Uint8Array.from(faces, (f) => (f ? 1 : 0)),
     weights: Uint8Array.from(faces.flatMap((_, i) => [first + i, 7])),
     angles: Float32Array.from(faces.flatMap((_, i) => [first + i, 2, 3])),
@@ -52,6 +52,32 @@ describe('LiveTrack', () => {
       { from: 17 / 25, to: 19 / 25 },
       { from: 101 / 25, to: 103 / 25 },
     ]);
+  });
+
+  it.each([24, 25, 29.97, 30, 60])('gives every picture its own face at %f fps', (fps) => {
+    const steady = new LiveTrack();
+    steady.append(batch(0, Array(250).fill(true), fps));
+    for (let n = 0; n < 250; n++) expect(steady.at(n / fps)!.weights[0]).toBe(n);
+  });
+
+  it('gives the same answers after the batches of a stretch have been joined', () => {
+    const joined = new LiveTrack();
+    for (const first of [20, 0, 15, 10, 5]) {
+      joined.append(batch(first, [true, false, true, false, true]));
+    }
+    const answers = () => [
+      Array.from({ length: 30 }, (_, n) => joined.at(n / 25)),
+      [...joined.tracked],
+      [...joined.faceless],
+      joined.frames,
+      joined.centre,
+    ];
+    const before = structuredClone(answers());
+    joined.join({ from: 5 / 25, to: 20 / 25 });
+    joined.join({ from: 4, to: 5 });
+    expect(structuredClone(answers())).toEqual(before);
+    joined.forget({ from: 5 / 25, to: 20 / 25 });
+    expect(joined.frames).toBe(10);
   });
 
   it('forgets a stretch that is tracked again', () => {

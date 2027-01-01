@@ -26,9 +26,9 @@ A track holds the face of one speaker for every frame of one video. It is a JSON
 |---|---|
 | `format`, `version` | Always `avaturm-track` and `1`. A reader refuses anything else. |
 | `source` | The video the track was made from. Sizes are display pixels, after rotation. |
-| `tracker` | What produced the numbers. On the CPU the same video gives the same numbers every time. The GPU differs slightly, so the delegate is recorded. |
+| `tracker` | What produced the numbers. On the CPU, the same browser on the same computer gives the same numbers every time. Others differ slightly. |
 | `blendshapes` | Names of the weights, in the order of `w`. |
-| `frames` | One entry per video frame, times strictly rising. |
+| `frames` | One entry per video frame from time 0 on, times strictly rising. |
 | `frames[].t` | Presentation time in the video, in seconds. Not a frame number: webcams drop frames. |
 | `frames[].w` | Weights 0..1, or `null` when no face was found. Then `q` and `p` are missing. |
 | `frames[].q` | Head rotation, unit quaternion `x, y, z, w`. Neutral is `0, 0, 0, 1`: face to the camera. |
@@ -45,6 +45,8 @@ A track holds the face of one speaker for every frame of one video. It is a JSON
 - The unit of `p` is the centimetre of the tracker's average head model. Real heads and lenses
   differ, so use it for movement, not for measuring.
 - Weights are the raw output of the tracker. Smoothing and filling gaps is the job of the reader.
+- Some frames may be missing: those before time 0, which an edit list has cut off, and those that
+  cannot be decoded, up to the next key frame. So go by the times, never by the number of entries.
 - Long videos are tracked in stretches of 60 s, several at a time. Every tracker starts one second
   before its stretch, so there is no jump where two stretches meet.
 

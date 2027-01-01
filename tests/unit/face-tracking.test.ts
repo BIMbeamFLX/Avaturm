@@ -7,6 +7,7 @@ import type { FromWorker, ToWorker } from '../../src/track/messages';
 class FakeWorker {
   static all: FakeWorker[] = [];
   onmessage: ((e: { data: FromWorker }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
   readonly asked: ToWorker[] = [];
   terminated = false;
 
@@ -52,12 +53,16 @@ let FaceTracking: typeof Tracking;
 
 beforeEach(async () => {
   FakeWorker.all = [];
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('Worker', FakeWorker);
   vi.stubGlobal('location', { search: '' });
   vi.stubGlobal('document', { baseURI: 'http://localhost/' });
   ({ FaceTracking } = await import('../../src/track/face-tracking'));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const file = new File(['x'], 'anna.mp4');
 
@@ -95,6 +100,7 @@ describe('FaceTracking', () => {
     for (const i of [1, 2, 3]) {
       expect(tracking.step).toBe('running');
       FakeWorker.all[i]!.say({ type: 'error', message: 'Broken file.' });
+      vi.runAllTimers();
     }
     await Promise.all(ends);
     expect(FakeWorker.all).toHaveLength(4);
@@ -113,6 +119,7 @@ describe('FaceTracking', () => {
     expect(tracking.track.frames).toBe(2);
     expect(second!.terminated).toBe(true);
     expect(tracking.step).toBe('running');
+    vi.runAllTimers();
     const again = FakeWorker.all[2]!;
     expect(again.job).toEqual(second!.job);
     again.work();
@@ -122,13 +129,36 @@ describe('FaceTracking', () => {
     expect(track.frames.map((f) => f.t)).toEqual([0, 0.04, 60, 60.04]);
   });
 
-  it('frees whoever waits when it is stopped', async () => {
+  it('outlives a network that is gone for some seconds', async () => {
     const tracking = new FaceTracking(file, 90);
-    const end = tracking.trackNext();
-    tracking.stop();
-    await end;
-    expect(FakeWorker.all[0]!.terminated).toBe(true);
+    const ends = [tracking.trackNext(), tracking.trackNext()];
+    FakeWorker.all[1]!.onerror!({});
+    // The other one ends in the meantime. That does not finish the track.
+    FakeWorker.all[0]!.work();
+    vi.advanceTimersByTime(1500);
+    expect([FakeWorker.all.length, tracking.step]).toEqual([2, 'running']);
+    vi.advanceTimersByTime(1500);
+    FakeWorker.all[2]!.onerror!({});
+    vi.advanceTimersByTime(8999);
+    expect(FakeWorker.all).toHaveLength(3);
+    vi.advanceTimersByTime(1);
+    FakeWorker.all[3]!.work();
+    await Promise.all(ends);
+    expect(tracking.step).toBe('done');
   });
+
+  it.each(['works', 'waits'])(
+    'frees whoever waits for it when it is stopped while it %s',
+    async (now) => {
+      const tracking = new FaceTracking(file, 90);
+      const end = tracking.trackNext();
+      if (now === 'waits') FakeWorker.all[0]!.say({ type: 'error', message: 'No network.' });
+      tracking.stop();
+      await end;
+      vi.runAllTimers();
+      expect(FakeWorker.all.map((w) => w.terminated)).toEqual([true]);
+    },
+  );
 
   it('asks only the earliest stretch for pictures, and only while somebody watches', () => {
     const tracking = new FaceTracking(file, 150);

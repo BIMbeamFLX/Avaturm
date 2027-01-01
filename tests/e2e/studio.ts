@@ -35,6 +35,24 @@ export async function withoutSaveDialog(page: Page): Promise<void> {
   await page.addInitScript(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
 }
 
+/** A file in private storage stands in for the place somebody chooses in the dialog of Chromium. */
+export async function withSaveDialog(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (!window.showSaveFilePicker) return;
+    window.showSaveFilePicker = async ({ suggestedName }) =>
+      (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
+  });
+}
+
+/** What lies at that place. */
+export async function savedFiles(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const names: string[] = [];
+    for await (const name of (await navigator.storage.getDirectory()).keys()) names.push(name);
+    return names.filter((name) => !name.endsWith('.crswap'));
+  });
+}
+
 export interface Wav {
   rate: number;
   /** One array per channel, 24-bit integers. */

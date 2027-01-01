@@ -42,6 +42,18 @@ function median(counts: Uint32Array): number {
   return (place + 0.5) / PLACES;
 }
 
+/** One array after the other. */
+function concat<T extends FrameBatch[keyof FrameBatch]>(parts: readonly T[]): T {
+  const size = parts.reduce((sum, part) => sum + part.length, 0);
+  const whole = new (parts[0]!.constructor as new (size: number) => T)(size);
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.length;
+  }
+  return whole;
+}
+
 /** Index of the last value that is not above `x`, or -1. */
 function lastUpTo(count: number, valueAt: (i: number) => number, x: number): number {
   let low = 0;
@@ -76,6 +88,19 @@ export class LiveTrack {
     this.locate(batch);
   }
 
+  /** Make one batch of a finished stretch. Hours in small batches would slow down the page. */
+  join({ from, to }: Span): void {
+    const parts = this.batches.filter(({ t }) => t[0]! >= from && t[0]! < to);
+    if (parts.length < 2) return;
+    this.batches.splice(this.batches.indexOf(parts[0]!), parts.length, {
+      t: concat(parts.map((part) => part.t)),
+      seen: concat(parts.map((part) => part.seen)),
+      weights: concat(parts.map((part) => part.weights)),
+      angles: concat(parts.map((part) => part.angles)),
+      points: concat(parts.map((part) => part.points)),
+    });
+  }
+
   /** Drop everything in a stretch, because it has to be tracked again. */
   forget({ from, to }: Span): void {
     this.batches = this.batches.filter(({ t }) => t[0]! < from || t[0]! >= to);
@@ -95,10 +120,12 @@ export class LiveTrack {
 
   /** The face at a moment: null without a face, undefined where nothing is tracked yet. */
   at(time: number): FaceView | null | undefined {
-    const batch = this.batches[this.batchAt(time)];
+    // Tracks keep microseconds. At 30 fps, 0.0666666 is the picture that they know as 0.066667.
+    const moment = Number(time.toFixed(6));
+    const batch = this.batches[this.batchAt(moment)];
     if (!batch) return undefined;
-    const i = lastUpTo(batch.t.length, (n) => batch.t[n]!, time);
-    if (time - batch.t[i]! > HOLD_SECONDS) return undefined;
+    const i = lastUpTo(batch.t.length, (n) => batch.t[n]!, moment);
+    if (moment - batch.t[i]! > HOLD_SECONDS) return undefined;
     if (batch.seen[i] !== 1) return null;
     const row = <T extends Uint8Array | Uint16Array>(all: T): T => {
       const size = all.length / batch.t.length;

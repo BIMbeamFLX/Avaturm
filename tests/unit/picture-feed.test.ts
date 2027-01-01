@@ -4,9 +4,10 @@ import type { PictureFeed } from '../../src/video/picture-feed';
 const FRAME = 0.04;
 /** Every tenth picture is a keyframe. */
 const KEY = 10;
-/** Pictures before the first one are missing, those from `brokenFrom` on cannot be decoded. */
+/** Pictures before the first one are missing. */
 let firstPicture = 0;
-let brokenFrom = Infinity;
+/** This one cannot be decoded, nor can those behind it up to the next keyframe. */
+let broken = -1;
 /** Jumps of the decoder, and pictures that are neither shown nor thrown away. */
 let opened: number[] = [];
 let alive = 0;
@@ -31,9 +32,10 @@ vi.mock('mediabunny', () => ({
   VideoSampleSink: class {
     async *samples(from: number) {
       opened.push(number(from));
-      for (let i = Math.max(firstPicture, number(from)); i < 200; i++) {
-        if (i >= brokenFrom) throw new Error('This picture is broken.');
-        yield picture(i);
+      const first = Math.max(firstPicture, number(from));
+      for (let i = first - (first % KEY); i < 200; i++) {
+        if (i === broken) throw new Error('This picture is broken.');
+        if (i >= first) yield picture(i);
       }
     }
   },
@@ -65,7 +67,7 @@ const play = async (from: number, to: number) => {
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['performance'] });
-  [firstPicture, brokenFrom, opened, alive, shown] = [0, Infinity, [], 0, []];
+  [firstPicture, broken, opened, alive, shown] = [0, -1, [], 0, []];
   let worker: FakeWorker;
   vi.stubGlobal('self', {
     postMessage: (data: unknown) => queueMicrotask(() => worker.onmessage({ data })),
@@ -134,16 +136,19 @@ describe('PictureFeed', () => {
     expect(alive).toBeLessThanOrEqual(5);
   });
 
-  it('waits a moment and goes on after a picture that cannot be decoded', async () => {
-    brokenFrom = 3;
-    await jump(0);
-    await play(0, 10);
-    expect(shown).toEqual([0, 1, 2]);
-    expect(opened).toEqual([0]);
-    brokenFrom = Infinity;
+  it('goes on behind a picture that cannot be decoded', async () => {
+    broken = 43;
+    await jump(38);
+    await play(38, 46);
+    expect(shown).toEqual([38, 39, 40, 41, 42]);
+    // It tries again once per second. First, the keyframe still lies before the broken picture.
+    expect(opened).toEqual([38]);
     vi.advanceTimersByTime(1100);
-    await play(28, 30);
-    expect(opened).toEqual([0, 28]);
-    expect(shown).toEqual([0, 1, 2, 28, 29, 30]);
+    await play(47, 52);
+    expect(opened).toEqual([38, 47]);
+    vi.advanceTimersByTime(1100);
+    await play(72, 74);
+    expect(opened).toEqual([38, 47, 72]);
+    expect(shown.slice(-3)).toEqual([72, 73, 74]);
   });
 });
