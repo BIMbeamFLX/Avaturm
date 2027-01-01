@@ -177,12 +177,8 @@ test('the video goes on until the avatar is there, and the avatar until the vide
   there.resolve();
   await expect(seat).toHaveAttribute('data-shows', 'avatar');
 
-  // Behind the avatar, the video rests.
+  // When the video is seen again, it has the picture of this moment already.
   await jump(0.5);
-  await page.waitForTimeout(500);
-  expect(await isSkin()).toBe(false);
-
-  // When it is seen again, it has the picture of this moment already.
   const atSwitch = page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('.frame canvas:not(.outline)')!;
     const { promise, resolve } = Promise.withResolvers<number[]>();
@@ -196,6 +192,13 @@ test('the video goes on until the avatar is there, and the avatar until the vide
   expect(r).toBeGreaterThan(b! + 20);
   await expect(seat).toHaveAttribute('data-shows', 'video');
   await expect(page.locator('.frame')).toBeVisible();
+
+  // Behind the avatar it rests, also after 2 s. Nobody has to decode what nobody sees.
+  await show('Avatar').click();
+  await expect(seat).toHaveAttribute('data-shows', 'avatar');
+  await page.keyboard.press(' ');
+  await expect(score).toHaveAttribute('aria-valuenow', '3');
+  expect(await isSkin()).toBe(true);
 });
 
 test('a speaker gets an avatar from a file, or hears why it does not fit', async ({
