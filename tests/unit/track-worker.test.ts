@@ -41,6 +41,9 @@ const stopsAt = (i: number) => {
 /** The graphics driver goes down when a decoder stops. */
 let driverFails = false;
 let stops = 0;
+/** The webcam may be on. Then a tracker has to wait for its turn, and this is how often one did. */
+let turn = Promise.resolve();
+let asked = 0;
 /** Waiting is over at once here. How long it would have taken: */
 let waited: number[] = [];
 vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => {
@@ -93,6 +96,13 @@ vi.mock('mediabunny', () => {
     },
   };
 });
+vi.mock('../../src/track/turns', () => ({
+  inTurn: async (work: () => unknown) => {
+    asked++;
+    await turn;
+    return work();
+  },
+}));
 vi.mock('../../src/track/tracker', async (original) => ({
   ...(await original<object>()),
   createTracker: async () => ({
@@ -150,6 +160,7 @@ const rounded = (pictures: readonly number[]) => pictures.map((t) => Number(t.to
 beforeEach(() => {
   [looked, sight, broken, trouble, waited] = [[], NOBODY, new Map(), 'EncodingError', []];
   [driverFails, stops, falseKey, beginsAnew, canDecode] = [false, 0, -1, false, true];
+  asked = 0;
 });
 
 it('gives every picture to exactly one stretch', async () => {
@@ -159,6 +170,17 @@ it('gives every picture to exactly one stretch', async () => {
 it('starts a second before a stretch, so that the tracker has settled', async () => {
   await track(60, 61);
   expect(looked[0]).toBeCloseTo(59_000, 6);
+});
+
+it('looks at a picture only when it is its turn', async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  turn = promise;
+  const tracked = track(0, 1);
+  await vi.waitFor(() => expect(asked).toBe(1));
+  expect(looked).toEqual([]);
+  resolve();
+  await tracked;
+  expect([asked, looked.length]).toEqual([25, 25]);
 });
 
 it('joins the right points of the face', async () => {

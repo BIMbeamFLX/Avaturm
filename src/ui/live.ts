@@ -3,6 +3,7 @@ import { cameraProblem, listCameras, openCamera } from '../live/camera';
 import { type LiveFace, LiveTracker } from '../live/live-tracker';
 import type { TrackFrame } from '../track/format';
 import { forAvatar, type Neutral, neutralOf } from '../track/neutral';
+import { takeTurns } from '../track/turns';
 import { byId, find, setText } from './dom';
 import { approach } from './numbers';
 import { Portrait } from './portrait';
@@ -46,6 +47,8 @@ export class Live {
   private loading: Promise<void> | null = null;
   private stream: MediaStream | null = null;
   private tracker: LiveTracker | null = null;
+  /** Lets the trackers of recordings work side by side again. */
+  private endTurns = () => {};
   /** Grows with every webcam that is asked for, so a late answer can be recognised. */
   private visit = 0;
   private face: LiveFace | null = null;
@@ -98,6 +101,7 @@ export class Live {
       this.loading = null;
       fail(`The avatar cannot be shown. ${e.message}`);
     });
+    this.endTurns = takeTurns();
     this.tracker = new LiveTracker(this.video);
     this.tracker.onface = (face) => this.take(face);
     this.tracker.onfail = (reason) => fail(`The face tracker stopped. ${reason}`);
@@ -183,6 +187,7 @@ export class Live {
     this.video.srcObject = null;
     this.tracker?.close();
     this.tracker = null;
+    this.endTurns();
     // A time that goes back starts the avatar again. Otherwise it would return as it was left.
     this.avatar?.drive({ t: 0, w: null });
     this.face = null;

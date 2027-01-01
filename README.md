@@ -93,6 +93,7 @@ tracks are one file per speaker: if the browser asks whether it may download sev
   picture of a drawn face, 30 per second in Chromium and 23 in Firefox, 26 milliseconds after the
   browser had it. While other programs kept the graphics card busy, it took 72 milliseconds in
   Chromium. Webcam, smoothing and screen come on top. The line at the bottom shows your numbers.
+  While the webcam is on, recordings are tracked more slowly, so that the avatar keeps up.
 - **Live needs a page in sight.** The avatar stands still while its page is in the background.
 - **Tracking takes time.** On the same laptop, busy with other work, Chromium got through about 90
   pictures per second and Firefox through 45, all speakers together. Three people who talk for an

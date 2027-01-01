@@ -95,6 +95,12 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
   ends the live mode, a time limit with the reason `It did not answer.` One result, and every start by
   L18, resets the count. *The slowest first picture took 3.3 s. Loading has no limit, nor has that of
   the avatar: a slow line needs long for 15 MB, and starting again would never end. The notes tell.*
+- **L42** From Asking to Off, the trackers of all recordings must take turns: one picture at a time.
+  *In Chromium, the pictures of all trackers go through one process for graphics. Beside the six of a
+  long recording, the avatar got 10 pictures per second, 133 ms late; in turns 25, 67 ms late; without
+  a recording 26, 60 ms late. The recording went on with 25 per second instead of 60. Firefox gave the
+  avatar about 20 either way. All that while other programs used the graphics card. Tracks made in
+  turns were the same.*
 
 ## Interface to the avatar
 
@@ -134,8 +140,8 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 |---|---|---|
 | Chromium 161, webcam of the browser for tests | all of 30 per second | 26 / 32 ms |
 | Firefox 162, canvas stream | all of 23 per second | 26 / 30 ms |
-| Chromium, while two recordings are tracked | 93 % of 29 per second | 35 / 68 ms |
-| Firefox, while two recordings are tracked | all of 21 per second | 31 / 48 ms |
+| Chromium, while two recordings are tracked, before L42 | 93 % of 29 per second | 35 / 68 ms |
+| Firefox, while two recordings are tracked, before L42 | all of 21 per second | 31 / 48 ms |
 | Chromium, while other programs use the graphics card | 91 % of 25 per second | 72 / 105 ms |
 
 From the click to the first drawn face: 0.8 s in Chromium, 1.0 s in Firefox. One `draw` took 0.4 ms in
@@ -202,6 +208,7 @@ freezes and can be unplugged.
 |---|---|
 | `tests/unit/live-tracker.test.ts`, `live-worker.test.ts`: fake worker, video and tracker | L17 to L23 |
 | `tests/unit/neutral.test.ts`, `camera.test.ts` | L13, L15, L31, L32, L41, texts of L34 |
+| `tests/unit/turns.test.ts`, `track-worker.test.ts`, `tests/e2e/live.spec.ts` | L42 |
 | `tests/e2e/live.spec.ts`: drawn webcam, most with a fake avatar that writes down every call | L1 to L15, L22 to L26, L32 to L39 |
 | The same, with the real avatar: its picture changes when the drawn jaw opens | the goal, L7, L11 |
 | `tests/e2e/webcam-request.spec.ts`: the webcam that each browser has for tests | L2, L13, L37 |

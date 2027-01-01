@@ -17,6 +17,7 @@ import type { FromWorker, ToWorker } from './messages';
 import { OUTLINE_SIZE, outlineLines, outlineOf } from './outline';
 import { poseAngles } from './pose';
 import { createTracker, resultToFrame } from './tracker';
+import { inTurn } from './turns';
 
 /**
  * The tracker smooths over time and needs a moment to settle. It starts this many seconds before
@@ -86,7 +87,7 @@ async function run(job: ToWorker & { type: 'start' }) {
     sample.draw(context, 0, 0, width, height);
     sample.close();
 
-    const result = landmarker.detectForVideo(canvas, t * 1000);
+    const result = await inTurn(async () => landmarker.detectForVideo(canvas, t * 1000));
     checkDriver();
     if (t < from) continue;
     frames.push(resultToFrame(t, result));

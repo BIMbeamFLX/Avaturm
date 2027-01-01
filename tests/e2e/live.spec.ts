@@ -57,6 +57,13 @@ const messages = (page: Page) => page.locator('#messages button');
 const state = (page: Page) => page.locator('body');
 const tracks = (page: Page) => page.evaluate(() => window.webcam.tracks.map((t) => t.readyState));
 
+/** Whether the trackers of recordings have to take turns. */
+const takesTurns = (page: Page) => () =>
+  page.evaluate(async () => {
+    const { held } = await navigator.locks.query();
+    return held!.some(({ name }) => name === 'avaturm-webcam');
+  });
+
 const entry = (page: Page) => page.getByRole('button', { name: 'Go live with your webcam' });
 const clickGoLive = (page: Page) => entry(page).click();
 const list = (page: Page) => page.getByRole('combobox', { name: 'Webcam' });
@@ -385,6 +392,7 @@ test('leaves the recordings alone and comes back to them', async ({ page, contex
   await page.getByRole('button', { name: 'Webcam', exact: true }).click();
   await expect(state(page)).toHaveAttribute('data-state', 'live');
   await expectFace(page);
+  expect(await takesTurns(page)()).toBe(true);
   // Behind it, the tracker goes on with the recording.
   await waitUntilTracked(page);
   for (const key of ['End', ' ']) await page.keyboard.press(key);
@@ -405,6 +413,7 @@ test('leaves the recordings alone and comes back to them', async ({ page, contex
     return window.webcam.tracks.map(({ readyState }) => readyState);
   });
   expect(stopped).toEqual(['ended']);
+  await expect.poll(takesTurns(page)).toBe(false);
   await expect(state(page)).toHaveAttribute('data-state', 'working');
   await expect(state(page)).toHaveAttribute('data-air', 'off');
   // The recording has waited where it was. At its end, this would be 4.
