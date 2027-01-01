@@ -32,6 +32,78 @@ export function humAt(frame: number, hertz: number, sound: typeof SOUND): number
   return Math.round(5000 * sum);
 }
 
+/**
+ * Draw a face into the middle of a picture of this size, `x` beside it. The browser gets this
+ * function too, so it stands on its own.
+ */
+export function drawFace(
+  c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  size: { width: number; height: number },
+  jaw: number,
+  rollDeg: number,
+  x: number,
+): void {
+  const ellipse = (
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    fill: string | CanvasGradient,
+  ) => {
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.fillStyle = fill;
+    c.fill();
+  };
+  const line = (points: number[], width: number, stroke: string) => {
+    c.beginPath();
+    c.moveTo(points[0]!, points[1]!);
+    c.quadraticCurveTo(points[2]!, points[3]!, points[4]!, points[5]!);
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    c.strokeStyle = stroke;
+    c.stroke();
+  };
+
+  const drop = jaw * 34;
+  c.save();
+  c.translate(size.width / 2 + x, size.height / 2);
+  c.rotate((-rollDeg * Math.PI) / 180);
+  ellipse(0, 250, 190, 110, '#3b5573');
+  c.fillStyle = '#c08a68';
+  c.fillRect(-42, 90, 84, 90);
+  ellipse(0, -28, 122, 150, '#3a2618');
+  const skin = c.createRadialGradient(-20, -40, 20, 0, 0, 170);
+  skin.addColorStop(0, '#f0c3a0');
+  skin.addColorStop(0.7, '#dba27c');
+  skin.addColorStop(1, '#a86f4e');
+  ellipse(-104, 0, 14, 28, '#c98f6b');
+  ellipse(104, 0, 14, 28, '#c98f6b');
+  ellipse(0, drop / 2, 102, 136 + drop / 2, skin);
+  ellipse(0, -112, 100, 42, '#3a2618');
+  for (const s of [-1, 1]) {
+    ellipse(s * 42, -22, 25, 15, '#b67c5b');
+    ellipse(s * 42, -20, 21, 10, '#fbfbfb');
+    ellipse(s * 42, -20, 9, 9, '#4a3423');
+    ellipse(s * 42, -20, 4.5, 4.5, '#0c0806');
+    ellipse(s * 42 + 3, -23, 2, 2, '#ffffff');
+    line([s * 21, -22, s * 42, -36, s * 64, -21], 3, '#38241a');
+    line([s * 20, -48, s * 42, -60, s * 68, -46], 8, '#3a2618');
+  }
+  line([-8, -10, -16, 22, -15, 32], 3, '#b97f5d');
+  ellipse(0, 28, 17, 11, '#e3ab86');
+  ellipse(-9, 35, 5, 3, '#6e4230');
+  ellipse(9, 35, 5, 3, '#6e4230');
+  if (jaw > 0) {
+    ellipse(0, 74 + drop / 2, 34, 12 + drop / 2, '#b4574f');
+    ellipse(0, 74 + drop / 2, 27, 5 + drop / 2, '#3a0f10');
+  } else {
+    ellipse(0, 74, 34, 10, '#b4574f');
+    line([-33, 74, 0, 77, 33, 74], 2.5, '#6d2b28');
+  }
+  c.restore();
+}
+
 export interface Recording {
   name: string;
   mimeType: string;
@@ -60,73 +132,12 @@ export async function makeRecording(
   );
   await page.goto('/__fixture/');
   const base64 = await page.evaluate(
-    async ({ clip, container, hertz, sound, hum, transparent }) => {
+    async ({ clip, container, hertz, sound, hum, face, transparent }) => {
       const url = '/__fixture/mediabunny.js';
       const mb = (await import(url)) as typeof import('mediabunny');
       const canvas = new OffscreenCanvas(clip.width, clip.height);
       const c = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
-
-      const ellipse = (
-        x: number,
-        y: number,
-        rx: number,
-        ry: number,
-        fill: string | CanvasGradient,
-      ) => {
-        c.beginPath();
-        c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-        c.fillStyle = fill;
-        c.fill();
-      };
-      const line = (points: number[], width: number, stroke: string) => {
-        c.beginPath();
-        c.moveTo(points[0]!, points[1]!);
-        c.quadraticCurveTo(points[2]!, points[3]!, points[4]!, points[5]!);
-        c.lineWidth = width;
-        c.lineCap = 'round';
-        c.strokeStyle = stroke;
-        c.stroke();
-      };
-
-      const drawFace = (jaw: number, rollDeg: number, x: number) => {
-        const drop = jaw * 34;
-        c.save();
-        c.translate(clip.width / 2 + x, clip.height / 2);
-        c.rotate((-rollDeg * Math.PI) / 180);
-        ellipse(0, 250, 190, 110, '#3b5573');
-        c.fillStyle = '#c08a68';
-        c.fillRect(-42, 90, 84, 90);
-        ellipse(0, -28, 122, 150, '#3a2618');
-        const skin = c.createRadialGradient(-20, -40, 20, 0, 0, 170);
-        skin.addColorStop(0, '#f0c3a0');
-        skin.addColorStop(0.7, '#dba27c');
-        skin.addColorStop(1, '#a86f4e');
-        ellipse(-104, 0, 14, 28, '#c98f6b');
-        ellipse(104, 0, 14, 28, '#c98f6b');
-        ellipse(0, drop / 2, 102, 136 + drop / 2, skin);
-        ellipse(0, -112, 100, 42, '#3a2618');
-        for (const s of [-1, 1]) {
-          ellipse(s * 42, -22, 25, 15, '#b67c5b');
-          ellipse(s * 42, -20, 21, 10, '#fbfbfb');
-          ellipse(s * 42, -20, 9, 9, '#4a3423');
-          ellipse(s * 42, -20, 4.5, 4.5, '#0c0806');
-          ellipse(s * 42 + 3, -23, 2, 2, '#ffffff');
-          line([s * 21, -22, s * 42, -36, s * 64, -21], 3, '#38241a');
-          line([s * 20, -48, s * 42, -60, s * 68, -46], 8, '#3a2618');
-        }
-        line([-8, -10, -16, 22, -15, 32], 3, '#b97f5d');
-        ellipse(0, 28, 17, 11, '#e3ab86');
-        ellipse(-9, 35, 5, 3, '#6e4230');
-        ellipse(9, 35, 5, 3, '#6e4230');
-        if (jaw > 0) {
-          ellipse(0, 74 + drop / 2, 34, 12 + drop / 2, '#b4574f');
-          ellipse(0, 74 + drop / 2, 27, 5 + drop / 2, '#3a0f10');
-        } else {
-          ellipse(0, 74, 34, 10, '#b4574f');
-          line([-33, 74, 0, 77, 33, 74], 2.5, '#6d2b28');
-        }
-        c.restore();
-      };
+      const draw = new Function(`return ${face}`)() as typeof drawFace;
 
       const output = new mb.Output({
         format: container === 'mkv' ? new mb.MkvOutputFormat() : new mb.WebMOutputFormat(),
@@ -184,7 +195,7 @@ export async function makeRecording(
         c.clearRect(0, 0, clip.width, clip.height);
         c.fillStyle = '#8fa3ad';
         if (!transparent) c.fillRect(0, 0, clip.width, clip.height);
-        if (s.face) drawFace(s.jaw, s.rollDeg, s.x);
+        if (s.face) draw(c, clip, s.jaw, s.rollDeg, s.x);
         await source.add(t, 1 / clip.fps);
       }
       await output.finalize();
@@ -195,7 +206,15 @@ export async function makeRecording(
       }
       return btoa(binary);
     },
-    { clip: CLIP, container, hertz, sound: SOUND, hum: humAt.toString(), transparent },
+    {
+      clip: CLIP,
+      container,
+      hertz,
+      sound: SOUND,
+      hum: humAt.toString(),
+      face: drawFace.toString(),
+      transparent,
+    },
   );
   await page.close();
   const mimeType = container === 'mkv' ? 'video/x-matroska' : 'video/webm';

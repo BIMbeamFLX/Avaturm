@@ -21,6 +21,12 @@ export function clamp(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** One step towards a value that is reached in the end. Larger steps come closer. */
+export function approach(value: number, wanted: number, step: number): number {
+  const next = wanted + (value - wanted) * Math.exp(-step);
+  return Math.abs(next - wanted) < 0.004 ? wanted : next;
+}
+
 /** Slow start, slow end, from 0 to 1. */
 export function smooth(x: number): number {
   const c = clamp(x);
