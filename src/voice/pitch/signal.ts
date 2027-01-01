@@ -67,9 +67,11 @@ export function lowpass(hz: number, half: number): Float64Array {
   return taps.map((v) => v / sum);
 }
 
-/** The filtered sample in the middle of `filter`, whose first tap meets `data[from]`. */
+/** Applies a filter of `lowpass` to the samples from `from` on. Its two halves are equal. */
 export function convolve(filter: Float64Array, data: Float32Array, from: number): number {
-  let sum = 0;
-  for (let i = 0; i < filter.length; i++) sum += filter[i]! * data[from + i]!;
+  const half = (filter.length - 1) / 2;
+  const end = from + 2 * half;
+  let sum = filter[half]! * data[from + half]!;
+  for (let i = 0; i < half; i++) sum += filter[i]! * (data[from + i]! + data[end - i]!);
   return sum;
 }
