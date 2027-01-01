@@ -1,31 +1,59 @@
-import type { InputVideoTrack } from 'mediabunny';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PictureFeed } from '../../src/video/picture-feed';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PictureFeed } from '../../src/video/picture-feed';
 
 const FRAME = 0.04;
-/** Pictures from this one on cannot be decoded. */
+/** Every tenth picture is a keyframe. */
+const KEY = 10;
+/** Pictures before the first one are missing, those from `brokenFrom` on cannot be decoded. */
+let firstPicture = 0;
 let brokenFrom = Infinity;
+/** Jumps of the decoder, and pictures that are neither shown nor thrown away. */
 let opened: number[] = [];
 let alive = 0;
+let shown: number[] = [];
+let feed: PictureFeed;
+
+const number = (t: number) => Math.floor(t / FRAME + 1e-6);
+const picture = (i: number) => {
+  alive++;
+  return { timestamp: i * FRAME, i, draw: () => {}, close: () => alive-- };
+};
 
 vi.mock('mediabunny', () => ({
+  ALL_FORMATS: [],
+  BlobSource: class {},
+  Input: class {
+    getPrimaryVideoTrack = async () => ({});
+  },
+  EncodedPacketSink: class {
+    getKeyPacket = async (t: number) => ({ timestamp: (number(t) - (number(t) % KEY)) * FRAME });
+  },
   VideoSampleSink: class {
     async *samples(from: number) {
-      opened.push(from);
-      for (let i = Math.floor(from / FRAME + 1e-6); i < 100; i++) {
+      opened.push(number(from));
+      for (let i = Math.max(firstPicture, number(from)); i < 200; i++) {
         if (i >= brokenFrom) throw new Error('This picture is broken.');
-        alive++;
-        yield { timestamp: i * FRAME, duration: FRAME, close: () => alive-- };
+        yield picture(i);
       }
     }
   },
 }));
 
-let shown: number[] = [];
-let feed: PictureFeed;
-/** Let the decoder work as far as it wants to. */
+/** Page and worker in one process, each with its own side of the messages. */
+class FakeWorker {
+  onmessage: (e: { data: unknown }) => void = () => {};
+  postMessage(data: unknown) {
+    queueMicrotask(() => (self as unknown as FakeWorker).onmessage({ data }));
+  }
+  terminate() {}
+}
+
 const settle = async () => {
-  for (let i = 0; i < 50; i++) await Promise.resolve();
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+};
+const jump = async (i: number) => {
+  feed.open(i * FRAME + 0.001);
+  await settle();
 };
 const play = async (from: number, to: number) => {
   for (let i = from; i <= to; i++) {
@@ -33,48 +61,89 @@ const play = async (from: number, to: number) => {
     await settle();
   }
 };
-const numbers = () => shown.map((t) => Math.round(t / FRAME));
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
   vi.useFakeTimers({ toFake: ['performance'] });
-  [brokenFrom, opened, alive, shown] = [Infinity, [], 0, []];
-  feed = new PictureFeed({} as InputVideoTrack, ({ timestamp }) => shown.push(timestamp));
+  [firstPicture, brokenFrom, opened, alive, shown] = [0, Infinity, [], 0, []];
+  let worker: FakeWorker;
+  vi.stubGlobal('self', {
+    postMessage: (data: unknown) => queueMicrotask(() => worker.onmessage({ data })),
+  });
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext = () => ({});
+      transferToImageBitmap() {
+        alive++;
+        return { close: () => alive-- };
+      }
+    },
+  );
+  vi.stubGlobal(
+    'Worker',
+    class extends FakeWorker {
+      constructor() {
+        super();
+        worker = this;
+      }
+    },
+  );
+  await import('../../src/video/picture-worker');
+  const { PictureFeed } = await import('../../src/video/picture-feed');
+  feed = new PictureFeed({} as File, { width: 16, height: 9 }, (_, t) => shown.push(number(t)));
 });
-afterEach(() => vi.useRealTimers());
 
 describe('PictureFeed', () => {
   it('shows every picture when its time has come', async () => {
-    feed.open(0);
-    await settle();
+    await jump(0);
+    expect(shown).toEqual([0]);
     await play(0, 5);
-    expect(numbers()).toEqual([0, 1, 2, 3, 4, 5]);
-    feed.close();
-    await settle();
-    expect(alive).toBe(0);
+    expect(shown).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
-  it('leaves out pictures that come too late, and starts afresh far behind', async () => {
-    feed.open(0);
+  it('shows the first picture of a video that begins later', async () => {
+    firstPicture = 7;
+    await jump(0);
+    expect(shown).toEqual([7]);
+    await play(0, 8);
+    expect(shown).toEqual([7, 8]);
+  });
+
+  it('shows one picture on the way when many jumps come at once', async () => {
+    for (let i = 20; i <= 90; i += 10) feed.open(i * FRAME + 0.001);
     await settle();
+    expect(opened).toEqual([20, 90]);
+    expect(shown).toEqual([20, 90]);
+  });
+
+  it('leaves out pictures up to a keyframe ahead when it is far behind', async () => {
+    await jump(0);
     await play(0, 1);
     await play(4, 4);
-    expect(numbers()).toEqual([0, 1, 4]);
-    await play(60, 61);
-    expect(opened.map((t) => Math.floor(t / FRAME))).toEqual([0, 60]);
-    expect(numbers().slice(-2)).toEqual([60, 61]);
+    expect(opened).toEqual([0]);
+    await play(65, 67);
+    expect(opened).toEqual([0, 65]);
+    expect(shown.slice(-2)).toEqual([66, 67]);
+  });
+
+  it('does not hoard pictures, however often it leaves some out', async () => {
+    await jump(0);
+    for (let i = 20; i < 180; i += 20) await play(i, i);
+    // Three on the page, and one or two in the decoder.
+    expect(alive).toBeLessThanOrEqual(5);
   });
 
   it('waits a moment and goes on after a picture that cannot be decoded', async () => {
     brokenFrom = 3;
-    feed.open(0);
-    await settle();
+    await jump(0);
     await play(0, 10);
-    expect(numbers()).toEqual([0, 1, 2]);
-    expect(opened).toHaveLength(1);
+    expect(shown).toEqual([0, 1, 2]);
+    expect(opened).toEqual([0]);
     brokenFrom = Infinity;
     vi.advanceTimersByTime(1100);
     await play(28, 30);
-    expect(opened).toHaveLength(2);
-    expect(numbers()).toEqual([0, 1, 2, 28, 29, 30]);
+    expect(opened).toEqual([0, 28]);
+    expect(shown).toEqual([0, 1, 2, 28, 29, 30]);
   });
 });

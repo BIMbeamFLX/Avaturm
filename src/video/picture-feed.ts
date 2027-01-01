@@ -1,106 +1,89 @@
-import { type InputVideoTrack, type VideoSample, VideoSampleSink } from 'mediabunny';
+import type { FromPictures, ToPictures } from './picture-worker';
 
-/** Decoded pictures that wait here, on top of the few the sink keeps. */
-const AHEAD = 3;
-/** Further behind than this, starting afresh beats decoding all pictures between. */
-const MAX_LAG_SECONDS = 1;
-/** Wait this long after a picture that could not be decoded before starting afresh. */
+/** Further behind than this, the worker may leave out pictures. */
+const MAX_LAG_SECONDS = 0.5;
+/** Wait this long after a picture that cannot be decoded before starting afresh. */
 const RETRY_MS = 1000;
 
-/** Decodes the pictures of one file in step with a time that is given from outside. */
+type Picture = Extract<FromPictures, { type: 'picture' }>;
+
+/**
+ * Shows the pictures of one file in step with a time that is given from outside. A worker prepares
+ * them: in Firefox, decoding several videos on the page would freeze it.
+ */
 export class PictureFeed {
-  private readonly sink: VideoSampleSink;
-  private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
-  private readonly queue: VideoSample[] = [];
-  private wake = () => {};
+  private readonly worker = new Worker(new URL('./picture-worker.ts', import.meta.url), {
+    type: 'module',
+  });
+  private readonly queue: Picture[] = [];
+  /** Counts jumps. */
   private run = 0;
-  /** Time to open next. Newer requests replace older ones that did not start yet. */
-  private wanted: number | null = null;
-  private opening: Promise<void> | null = null;
+  /** The time in the file that is heard. */
+  private now = 0;
   private retryAt = Infinity;
 
   /** `show` draws a picture at once; the picture is closed afterwards. */
   constructor(
-    track: InputVideoTrack,
-    private readonly show: (picture: VideoSample) => void,
+    file: File,
+    { width, height }: { width: number; height: number },
+    private readonly show: (image: ImageBitmap, t: number) => void,
   ) {
-    this.sink = new VideoSampleSink(track);
+    this.worker.onmessage = ({ data }: MessageEvent<FromPictures>) => this.receive(data);
+    this.send({ type: 'load', file, width, height });
   }
 
   /** Show the picture of a moment and get ready to play from there. */
   open(time: number): void {
-    this.wanted = time;
-    // A picture that cannot be decoded is skipped. The tracker reports broken files.
-    this.opening ??= this.openWanted()
-      .catch(() => {})
-      .finally(() => {
-        this.opening = null;
-      });
+    this.drop();
+    this.now = time;
+    this.retryAt = Infinity;
+    this.send({ type: 'open', run: ++this.run, time });
   }
 
   /** Call once per animation frame with the time in the file that is heard. */
   tick(time: number): void {
-    if (this.opening) return;
+    this.now = time;
     if (performance.now() > this.retryAt) this.open(time);
-    let due: VideoSample | undefined;
-    while (this.queue[0] && this.queue[0].timestamp <= time) {
-      due?.close();
+    let due: Picture | undefined;
+    while (this.queue[0] && this.queue[0].t <= time) {
+      due?.image.close();
       due = this.queue.shift();
+      this.send({ type: 'used', run: this.run });
     }
     if (!due) return;
-    const lag = time - due.timestamp - due.duration;
     this.draw(due);
-    this.wake();
-    if (lag > MAX_LAG_SECONDS) this.open(time);
+    if (time - due.t > MAX_LAG_SECONDS) this.send({ type: 'late', run: this.run, time });
   }
 
   close(): void {
-    this.run++;
-    this.wanted = null;
-    void this.iterator?.return();
-    this.iterator = null;
-    for (const picture of this.queue.splice(0)) picture.close();
-    this.wake();
+    this.worker.terminate();
+    this.drop();
   }
 
-  /** One decoder at a time: a decode that has started ends before the next one starts. */
-  private async openWanted(): Promise<void> {
-    while (this.wanted !== null) {
-      const time = this.wanted;
-      this.close();
-      this.retryAt = Infinity;
-      const { run } = this;
-      const iterator = this.sink.samples(time);
-      this.iterator = iterator;
-      const { value: first } = await iterator.next();
-      if (run !== this.run) {
-        first?.close();
-        return;
-      }
-      if (first && first.timestamp <= time) this.draw(first);
-      else if (first) this.queue.push(first);
-      if (this.wanted !== null) continue;
-      this.pump(run, iterator).catch(() => {
-        if (run === this.run) this.retryAt = performance.now() + RETRY_MS;
-      });
-    }
+  private receive(news: FromPictures): void {
+    const current = news.run === this.run;
+    if (news.type === 'broken') {
+      if (current) this.retryAt = performance.now() + RETRY_MS;
+    } else if (current) {
+      this.queue.push(news);
+      // While paused nobody ticks. A video that begins later shows its first picture until then.
+      this.tick(news.first ? Math.max(this.now, news.t) : this.now);
+    } else if (news.first) {
+      // While scrubbing, the picture of an older jump is better than none.
+      this.draw(news);
+    } else news.image.close();
   }
 
-  private async pump(run: number, iterator: AsyncIterable<VideoSample>): Promise<void> {
-    for await (const picture of iterator) {
-      if (run !== this.run) return picture.close();
-      this.queue.push(picture);
-      while (this.queue.length >= AHEAD) {
-        await new Promise<void>((resolve) => {
-          this.wake = resolve;
-        });
-        if (run !== this.run) return;
-      }
-    }
+  private draw({ image, t }: Picture): void {
+    this.show(image, t);
+    image.close();
   }
 
-  private draw(picture: VideoSample): void {
-    this.show(picture);
-    picture.close();
+  private drop(): void {
+    for (const { image } of this.queue.splice(0)) image.close();
+  }
+
+  private send(message: ToPictures): void {
+    this.worker.postMessage(message);
   }
 }

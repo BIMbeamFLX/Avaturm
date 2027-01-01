@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Input, type InputVideoTrack } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { PEAKS_PER_SECOND } from '../audio/format';
 import type { WaveformPart } from '../audio/waveform-worker';
 import { FaceTracking } from '../track/face-tracking';
@@ -10,7 +10,6 @@ import { NATURAL, type VoiceSettings } from '../voice/settings';
 const PICTURE_WIDTH = 1280;
 
 interface Media {
-  picture: InputVideoTrack;
   duration: number;
   hasSound: boolean;
   width: number;
@@ -28,7 +27,6 @@ async function openMedia(file: File): Promise<Media> {
   }
   const sound = await input.getPrimaryAudioTrack();
   return {
-    picture,
     duration: await input.computeDuration(),
     hasSound: sound !== null && (await sound.canDecode()),
     width: await picture.getDisplayWidth(),
@@ -68,7 +66,7 @@ export class Speaker {
     readonly colour: number,
     readonly file: File,
     public name: string,
-    { picture, duration, hasSound, width, height }: Media,
+    { duration, hasSound, width, height }: Media,
   ) {
     this.duration = duration;
     this.hasSound = hasSound;
@@ -79,17 +77,15 @@ export class Speaker {
     this.canvas.height = Math.round(height * scale);
     const context = this.canvas.getContext('2d', { alpha: false });
     if (!context) throw new Error('Could not create a 2D canvas.');
-    this.feed = new PictureFeed(picture, (sample) => {
-      sample.draw(context, 0, 0, this.canvas.width, this.canvas.height);
-      this.shownAt = sample.timestamp;
-    });
-    this.peaks = new Uint8Array(Math.ceil(duration * PEAKS_PER_SECOND));
-
-    this.tracking = new FaceTracking(file, duration);
-    this.tracking.onpicture = (image, t) => {
+    const show = (image: ImageBitmap, t: number) => {
       context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
       this.shownAt = t;
     };
+    this.feed = new PictureFeed(file, this.canvas, show);
+    this.peaks = new Uint8Array(Math.ceil(duration * PEAKS_PER_SECOND));
+
+    this.tracking = new FaceTracking(file, duration);
+    this.tracking.onpicture = show;
     this.tracking.onchange = () => {
       if (this.followsTracker && this.tracking.step !== 'running') this.seek(this.offset);
       this.ontracking();
