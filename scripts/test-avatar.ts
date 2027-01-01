@@ -296,7 +296,7 @@ const bulge = ([a, b]: OnEye, above: number) =>
 
 /**
  * A point of an eye or a lid. `above` is the distance from the eyeball. What moves is never deeper
- * than at `rest`: the track often looks up and down at once, and both would push it into the eye.
+ * than at `rest`: shapes move in straight lines, and half way they would cut through the round eye.
  */
 function onEye(side: number, place: OnEye, above = 0, rest = place): Vec {
   const [a, b] = place;
@@ -325,8 +325,8 @@ const eyeball = ([side]: Side) =>
 /** Where the middle of the iris is, in centimetres. */
 function gaze([side, name]: Side, w: Weights): [x: number, y: number] {
   const inwards = w[`eyeLookIn${name}`] - w[`eyeLookOut${name}`];
-  const up = w[`eyeLookUp${name}`] - w[`eyeLookDown${name}`];
-  return [-side * (0.12 + 0.6 * inwards), 0.6 * up];
+  const up = 0.55 * w[`eyeLookUp${name}`] - 0.45 * w[`eyeLookDown${name}`];
+  return [-side * (0.12 + 0.6 * inwards), up];
 }
 
 /** Something round on the iris that moves with it. */
@@ -350,7 +350,7 @@ const iris = (eye: Side) => {
     (u, row, w) => {
       const [c, s] = around(u);
       const r = rings[row]![0];
-      return onIris(eye, r * c, r * s, 0.03, w);
+      return onIris(eye, r * c, r * s, 0.07, w);
     },
     (_, row) => rgb(rings[row]![1]),
   );
@@ -362,7 +362,7 @@ const glint = (eye: Side) =>
     { columns: 12, rows: 2 },
     (u, row, w) => {
       const [c, s] = around(u);
-      return onIris(eye, 0.3 + 0.17 * row * c, 0.32 + 0.17 * row * s, 0.06, w);
+      return onIris(eye, 0.3 + 0.17 * row * c, 0.32 + 0.17 * row * s, 0.1, w);
     },
     () => WHITE,
   );
@@ -376,44 +376,48 @@ function onLid(side: number, u: number, above: number, b: number, rest: number):
 
 /** From the rim of the eye to the edge of the lid. The edge is dark like lashes. */
 const upperLid = ([side, name]: Side) => {
-  const rows = [0, 0.25, 0.5, 0.75, 0.9, 0.9, 1];
+  const rows = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 0.9, 1];
   return surface(
     { columns: 17, rows: rows.length, closed: false },
     (u, row, w) => {
-      const open = 0.64;
+      // The lid lies on the iris and goes with it, or the eyes would stare.
+      const open = 0.44;
       const edge =
         open +
-        0.3 * w[`eyeWide${name}`] -
-        1.14 * w[`eyeBlink${name}`] -
-        0.22 * w[`eyeSquint${name}`];
-      return onLid(side, u, 0.3, mix(1, edge, rows[row]!), mix(1, open, rows[row]!));
+        0.3 * w[`eyeWide${name}`] +
+        0.22 * (w[`eyeLookUp${name}`] - w[`eyeLookDown${name}`]) -
+        0.94 * w[`eyeBlink${name}`] -
+        0.16 * w[`eyeSquint${name}`];
+      return onLid(side, u, 0.4, mix(1, edge, rows[row]!), mix(1, open, rows[row]!));
     },
-    (_, row) => (row < 5 ? blend(SKIN, BLUSH, 0.25) : rgb('#3a241c')),
+    (_, row) => (row < 6 ? blend(SKIN, BLUSH, 0.35) : rgb('#3a241c')),
   );
 };
 const lowerLid = ([side, name]: Side) =>
   surface(
     { columns: 17, rows: 5, closed: false },
     (u, row, w) => {
-      const open = -0.84;
+      const open = -0.72;
       const edge =
         open -
-        0.08 * w[`eyeWide${name}`] +
-        0.34 * w[`eyeBlink${name}`] +
-        0.4 * w[`eyeSquint${name}`];
-      return onLid(side, u, 0.25, mix(edge, -1, row / 4), mix(open, -1, row / 4));
+        0.12 * w[`eyeWide${name}`] +
+        0.22 * w[`eyeBlink${name}`] +
+        0.34 * w[`eyeSquint${name}`];
+      return onLid(side, u, 0.36, mix(edge, -1, row / 4), mix(open, -1, row / 4));
     },
-    () => blend(SKIN, BLUSH, 0.2),
+    () => blend(SKIN, BLUSH, 0.3),
   );
 
 const brow = ([side, name]: Side) =>
   surface(
     { columns: 10, rows: 13 },
     (u, row, w) => {
-      const along = row / 12;
+      // Closer together at the ends, so that they are round.
+      const along = (1 - Math.cos((Math.PI * row) / 12)) / 2;
       const [front, up] = around(u);
-      const thick = Math.sqrt(Math.max(0, 1 - (2 * along - 1) ** 4)) * mix(1, 0.7, along);
-      const x = mix(1.35, 4.9, along);
+      const ends = Math.sqrt(Math.max(0, 1 - (2 * along - 1) ** 6));
+      const thick = ends * mix(1.05, 0.35, along ** 1.5);
+      const x = mix(1.3, 5.2, along);
       const y = 2.5 + 0.75 * Math.sin(Math.PI * mix(0.15, 0.9, along));
       const inner = 1 - step(0.1, 0.9, along);
       const dx = -0.3 * inner * w[`browDown${name}`];

@@ -47,7 +47,7 @@ matter, the app looks for the bone.
 | `eyeBlinkLeft`, `eyeBlinkRight` | The lids of this eye are closed. |
 | `eyeSquintLeft`, `eyeSquintRight` | The eye is narrow. Mostly the lower lid moves. |
 | `eyeWideLeft`, `eyeWideRight` | The upper lid is high, white shows above the iris. |
-| `eyeLookUpLeft`, `eyeLookUpRight` | The eyeball is turned up by about 30°. |
+| `eyeLookUpLeft`, `eyeLookUpRight` | The eyeball is turned up by about 30°, the upper lid goes with it a little. |
 | `eyeLookDownLeft`, `eyeLookDownRight` | The eyeball is turned down by about 30°, the upper lid goes with it a little. |
 | `eyeLookInLeft`, `eyeLookInRight` | The eyeball is turned towards the nose by about 30°. |
 | `eyeLookOutLeft`, `eyeLookOutRight` | The eyeball is turned away from the nose by about 30°. |

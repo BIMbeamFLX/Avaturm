@@ -15,6 +15,9 @@ interface Look {
   /** Middle of the blue headphones, and of the highest row of the figure. */
   blue: number;
   top: number;
+  /** How many of a thousand points are blue around the eyes, and their middle. For a straight head. */
+  iris: number;
+  gaze: number;
 }
 
 interface Stage {
@@ -81,7 +84,7 @@ async function openStage(page: Page): Promise<string[]> {
     stage.look = (weights, q) => {
       const rest = picture(weights.map(() => 0), [0, 0, 0, 1]);
       const shown = picture(weights, q);
-      const found = { changed: [0, 0, 0], blue: [0, 0, 0], top: [0, 0, 0] };
+      const found = { changed: [0, 0, 0], blue: [0, 0, 0], top: [0, 0, 0], iris: [0, 0, 0] };
       const count = (sum: number[], x: number, y: number) => {
         sum[0]!++;
         sum[1]! += x;
@@ -94,6 +97,7 @@ async function openStage(page: Page): Promise<string[]> {
         const change = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(shown[4 * i + k]! - rest[4 * i + k]!)));
         if (change > 40) count(found.changed, x, y);
         if (a > 200 && b > 1.5 * r && b > g && y < 0.68) count(found.blue, x, y);
+        if (b > 1.3 * r && Math.abs(x - 0.5) < 0.17 && y > 0.35 && y < 0.55) count(found.iris, x, y);
         if (a > 200 && (top < 0 || y === top)) {
           top = y;
           count(found.top, x, y);
@@ -105,6 +109,8 @@ async function openStage(page: Page): Promise<string[]> {
         changed: (1000 * found.changed[0]!) / 300 ** 2,
         blue: middle(found.blue).x,
         top: middle(found.top).x,
+        iris: (1000 * found.iris[0]!) / 300 ** 2,
+        gaze: middle(found.iris).x,
       };
     };
     window.stage = stage;
@@ -148,10 +154,14 @@ test('the avatar moves like the face, and on the same side', async ({ page }) =>
   expect(smile.x).toBeGreaterThan(0.52);
   expect(smile.y).toBeGreaterThan(left.y);
 
-  // The track often reports opposite directions at once. The eyes stay as they are, and visible.
-  const both = { eyeLookUpLeft: 0.6, eyeLookDownLeft: 0.6, eyeLookInLeft: 0.5, eyeLookOutLeft: 0.5 };
-  expect((await look(page, both)).changed).toBeLessThan(0.5);
-  expect((await look(page, { eyeLookOutLeft: 1 })).changed).toBeGreaterThan(1);
+  // The eyes look to its left. Half way, and with several directions at once, the iris stays visible.
+  const ahead = await look(page, {});
+  const aside = { eyeLookOutLeft: 0.6, eyeLookInRight: 0.6, eyeLookUpLeft: 0.3, eyeLookUpRight: 0.3 };
+  for (const gaze of [aside, { ...aside, eyeLookDownLeft: 0.6, eyeLookDownRight: 0.6 }]) {
+    const shown = await look(page, gaze);
+    expect(shown.iris).toBeGreaterThan(0.9 * ahead.iris);
+    expect(shown.gaze).toBeGreaterThan(ahead.gaze + 0.005);
+  }
 
   // Turned to its left, we see more of the right side of its headphones.
   expect((await look(page, {}, turn(1, 30))).blue).toBeLessThan(0.45);
