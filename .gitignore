@@ -31,6 +31,12 @@ coverage/
 *.blend2
 *.blend@
 
+# Secrets, databases, and what coding tools keep for themselves
+.env*
+*.db
+*.sqlite
+.claude/
+
 # Editors / OS
 .vscode/
 .idea/

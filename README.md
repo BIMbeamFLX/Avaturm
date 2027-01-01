@@ -39,21 +39,22 @@ moves 3D avatars with them and changes the voices. Nothing leaves your computer.
 - **Audio export.** The whole episode with the changed voices as one WAV file at 48 kHz, in sync
   with the videos. An unchanged voice does not go through the voice changer.
 
-Not there yet: the video export and the show file. They are milestones 3 to 5 in
-[START_PROMPT.md](START_PROMPT.md).
+Not there yet: the export of the avatars as a video with sound, all speakers in one scene, and the
+show file that keeps avatars, layout and background for every episode.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/studio-still.webp">
   <img src="docs/studio.webp" width="100%" alt="The studio with three speakers. First it shows their videos, then their avatars, and the talk goes on.">
 </picture>
 
-| Every face is found | 51 values for every picture | Voices you can change |
+| Lines show what is tracked | 51 values for every picture | Voices you can change |
 |:---:|:---:|:---:|
 | ![White lines lie on the face of a speaker](docs/face.webp) | ![How far brows, eyes and cheeks are moved, and how the head is turned](docs/values.webp) | ![Eight presets, and six faders from pitch to level](docs/voice.webp) |
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.12 or newer, and Chrome, Edge or Firefox on Windows or Linux.
+You need [Node](https://nodejs.org) 22.12, 24, or 26 and newer, and Chrome, Edge or Firefox on Windows
+or Linux. The window has to be at least 1000 pixels wide, so phones will not do.
 
 ```bash
 git clone https://github.com/BIMbeamFLX/Avaturm.git
@@ -112,9 +113,10 @@ tracks are one file per speaker: if the browser asks whether it may download sev
 
 ## Your own avatar
 
-Select a speaker and press **Load GLB** under **Face**. The file needs 51 shape keys with the names
-that ARKit has given them, and one bone named `Head`. The [avatar contract](docs/avatar-contract.md)
-lists them all. If something is missing, the app says what.
+Select a speaker and press **Load GLB** under **Face**. In a large window, the button is always there
+on the right. The file needs 51 shape keys with the names that ARKit has given them, and one bone
+named `Head`. The [avatar contract](docs/avatar-contract.md) lists them all. If something is missing,
+the app says what.
 
 ## Limits
 
@@ -162,8 +164,8 @@ Tested with the automated tests in this repository:
 
 | | Windows 11 | Linux (Ubuntu 24.04 in WSL) |
 |---|---|---|
-| Chromium | 161 | 161 |
-| Firefox | 162 | 162 |
+| Chromium | version 161 | version 161 |
+| Firefox | version 162 | version 162 |
 
 Chrome and Edge are Chromium browsers. macOS has not been tried.
 
@@ -195,10 +197,12 @@ headphones, the lips are then ahead of the voice while you listen. What you save
   request on purpose and checks that the first one would notice.
 - The face tracker stays at version 0.10.35. From 1.0.0 on the package sends usage data to Google.
 - Model, WebAssembly and font are part of the app. With `npm run preview` it works without a network.
+- The browser itself is not bound by this. Chromium asks a service of Google how to fill in the text
+  fields of a page. What is written in them is not part of that.
 
 **Hosting.** Any web server will do, as long as the page is opened over https or on localhost.
 Workers do not inherit the policy of the page, so let the server send this header with every file.
-`npm run dev` and `npm run preview` do so already.
+`npm run preview` does so already, `npm run dev` sends a slightly wider one.
 
 ```
 Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self'; font-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'
@@ -245,6 +249,7 @@ so lips and voice stay together whatever the faders say.
 npm test                                  # unit tests
 npx playwright install chromium firefox   # once
 npm run test:e2e                          # builds the app and uses it in both browsers
+                                          # stop npm run preview first, both use the same port
 ```
 
 The browser tests make their own recordings: drawn faces and humming voices, no real people.

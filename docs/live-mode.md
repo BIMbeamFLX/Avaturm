@@ -217,13 +217,14 @@ freezes and can be unplugged.
 | `tests/e2e/offline.spec.ts` | L40 |
 | Measurement as in L29 | L27, L28, A1 |
 | `tests/unit/avatar-*.test.ts`, `tests/e2e/avatar.spec.ts` | A2 to A5 |
-| **Open:** a person at a real webcam | L16 (cover the window and come back), L30; the light goes out on Stop; the texts lead to the right place in Chrome, Edge and Firefox, also when Windows forbids the webcam; the avatar follows a real face |
+| One person at their own webcam, on 1 January 2027 | the goal: the avatar follows a real face |
+| **Open:** more people and webcams | L16 (cover the window and come back), L30; the light goes out on Stop; the texts lead to the right place in Chrome, Edge and Firefox, also when Windows forbids the webcam |
 
 ## Open decisions
 
 1. A limit for the whole delay from the face to the screen, after L30. A start: webcam tile to avatar
    at most 75 ms, up to which a study of a virtual mirror found no harm.
 2. Stop the webcam when the page is hidden (against L16).
-3. Nobody asked for the neutral face, the face lines, the line of numbers and the list of webcams.
-   Each can go. The neutral weights may belong in the avatar's mapping, for recordings alike.
+3. Whether the neutral face, the face lines, the line of numbers and the list of webcams stay. The
+   neutral weights may belong in the avatar's mapping, for recordings alike.
 4. Windows narrower than 1024 pixels.

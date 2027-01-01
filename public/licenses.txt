@@ -1,4 +1,4 @@
-Avaturm
+﻿Avaturm
     Copyright (c) 2026 BIMbeamFLX. MIT licence, below
 
 It is built with these open-source parts. Their licences are below, too.
