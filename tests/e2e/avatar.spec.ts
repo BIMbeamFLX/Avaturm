@@ -4,7 +4,7 @@ import { build } from 'vite';
 import type { Avatar } from '../../src/avatar/avatar';
 import { BLENDSHAPE_NAMES, type BlendshapeName } from '../../src/track/blendshapes';
 import type { Quat } from '../../src/track/pose';
-import { editGlb } from '../edit-glb';
+import { editGlb, paintBlue } from '../edit-glb';
 
 /** What is drawn for a face, compared with the face at rest. Places are 0..1 of the picture. */
 interface Look {
@@ -270,28 +270,7 @@ test('a file that does not fit is refused, and the avatar stays', async ({ page 
 
 test('the textures inside a file are shown', async ({ page }) => {
   const errors = await openStage(page);
-  // One blue point as PNG, on the skin.
-  const blue = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC',
-    'base64',
-  );
-  const textured = editGlb(
-    await readFile('public/models/test-avatar.glb'),
-    (gltf, at) => {
-      const { bufferViews: views, materials } = gltf as {
-        bufferViews: object[];
-        materials: { pbrMetallicRoughness: object }[];
-      };
-      Object.assign(gltf, {
-        images: [{ bufferView: views.length, mimeType: 'image/png' }],
-        textures: [{ source: 0 }],
-      });
-      views.push({ buffer: 0, byteOffset: at, byteLength: blue.length });
-      Object.assign(materials[0]!.pbrMetallicRoughness, { baseColorTexture: { index: 0 } });
-      gltf.buffers = [{ byteLength: at + blue.length } as object];
-    },
-    blue,
-  );
+  const textured = paintBlue(await readFile('public/models/test-avatar.glb'), 'Skin');
   await page.route('**/textured.glb', (route) => route.fulfill({ body: Buffer.from(textured) }));
   const middle = await page.evaluate(async () => {
     const { avatar, canvas } = window.stage;

@@ -1,4 +1,5 @@
 import type { BrowserContext } from '@playwright/test';
+import { openFixture } from './fixture-page';
 
 /** What each second of the clip shows. Tests compare the track against this. */
 export const CLIP = {
@@ -121,16 +122,7 @@ export async function makeRecording(
   transparent = false,
 ): Promise<Recording> {
   const container = name.endsWith('.mkv') ? 'mkv' : 'webm';
-  const page = await context.newPage();
-  await page.route('**/__fixture/**', (route) =>
-    route.request().url().endsWith('.js')
-      ? route.fulfill({
-          path: 'node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
-          contentType: 'text/javascript',
-        })
-      : route.fulfill({ body: '<!doctype html><title>fixture</title>', contentType: 'text/html' }),
-  );
-  await page.goto('/__fixture/');
+  const page = await openFixture(context);
   const base64 = await page.evaluate(
     async ({ clip, container, hertz, sound, hum, face, transparent }) => {
       const url = '/__fixture/mediabunny.js';
