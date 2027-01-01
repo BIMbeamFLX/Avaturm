@@ -1,7 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 import { BLENDSHAPE_NAMES } from '../../src/track/blendshapes';
 import type { TrackedFrame, TrackFrame } from '../../src/track/format';
 import { poseAngles } from '../../src/track/pose';
+import { editGlb } from '../edit-glb';
 import { openStudio, playhead, waitUntilTracked } from './studio';
 import { makeRecording } from './synthetic-video';
 import { plugInWebcam, setWebcam, type Webcam } from './webcam';
@@ -10,6 +12,8 @@ import { plugInWebcam, setWebcam, type Webcam } from './webcam';
 interface FakeAvatar {
   /** When one is made, loaded and closed. */
   calls: string[];
+  /** Where the last one came from. */
+  source: unknown;
   frames: TrackFrame[];
   /** The times of its pictures. */
   drawn: number[];
@@ -26,12 +30,14 @@ declare global {
 }
 
 const FAKE_AVATAR = `
-const { calls, frames, drawn } = (window.fakeAvatar = { calls: [], frames: [], drawn: [] });
+const fake = (window.fakeAvatar = { calls: [], frames: [], drawn: [], source: null });
+const { calls, frames, drawn } = fake;
 export class Avatar {
   constructor() {
     calls.push('new');
   }
-  async load() {
+  async load(source) {
+    fake.source = source;
     if (window.avatarProblem) throw new Error(window.avatarProblem);
     if (window.finishAvatar) await new Promise((done) => (window.finishAvatar = done));
     calls.push('load');
@@ -67,6 +73,7 @@ const takesTurns = (page: Page) => () =>
 const entry = (page: Page) => page.getByRole('button', { name: 'Go live with your webcam' });
 const clickGoLive = (page: Page) => entry(page).click();
 const list = (page: Page) => page.getByRole('combobox', { name: 'Webcam' });
+const avatars = (page: Page) => page.getByRole('combobox', { name: 'Avatar' });
 
 /** Everything that the note on the webcam says from now on. */
 async function listenToNote(page: Page): Promise<() => Promise<string[]>> {
@@ -171,6 +178,8 @@ test('webcam and avatar move side by side', async ({ page }) => {
     /^([89]|\d\d) pictures per second, \d{1,3} ms in the page$/,
     { timeout: 15_000 },
   );
+  // Whoever runs the tests may have avatars of their own.
+  await avatars(page).selectOption('Test avatar');
   const look = () => avatar.locator('canvas').screenshot();
   await page.waitForTimeout(500);
   const closed = await look();
@@ -192,6 +201,7 @@ test('the avatar gets the face as it is, whatever the mirror shows', async ({ pa
   const missing = page.locator('#avatar-note');
   await expect(missing).toBeVisible();
   await expect(missing).toHaveText('Loading the avatar');
+  await expect(avatars(page)).toBeHidden();
   await expect.poll(() => calls(page)).toEqual(['new']);
   expect(await page.evaluate(() => window.fakeAvatar.frames)).toEqual([]);
   expect(await drawn(page)).toEqual([]);
@@ -239,6 +249,54 @@ test('the avatar gets the face as it is, whatever the mirror shows', async ({ pa
   await expectFace(page);
   expect((await newest(page)).t).toBeGreaterThan(0);
   expect(await calls(page)).toEqual(['new', 'load']);
+});
+
+test('the avatar can be changed while the webcam is on', async ({ page }) => {
+  await goLive(page);
+  // The first one in the list.
+  await expect(avatars(page)).toHaveValue(
+    (await avatars(page).locator('option').first().getAttribute('value'))!,
+  );
+  await avatars(page).selectOption('Test avatar');
+  const canvas = page.locator('#avatar canvas');
+  /** Whether its cheek is green. */
+  const isGreen = async () => {
+    const [r, g] = await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes]));
+      const c = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      c.drawImage(image, 0, 0);
+      return [...c.getImageData(image.width / 2, image.height * 0.33, 1, 1).data];
+    }, (await canvas.screenshot()).toString('base64'));
+    return g! > 1.5 * r!;
+  };
+  expect(await isGreen()).toBe(false);
+
+  const good = await readFile('public/models/test-avatar.glb');
+  const green = editGlb(good, (gltf) => {
+    const [skin] = (gltf as { materials: { pbrMetallicRoughness: object }[] }).materials;
+    Object.assign(skin!.pbrMetallicRoughness, { baseColorFactor: [0.05, 0.6, 0.05, 1] });
+  });
+  const open = (name: string, bytes: Uint8Array) =>
+    page
+      .locator('#avatar input')
+      .setInputFiles({ name, mimeType: 'model/gltf-binary', buffer: Buffer.from(bytes) });
+  await open('robot.glb', green);
+  await expect.poll(isGreen).toBe(true);
+  await expect(avatars(page)).toHaveValue('robot');
+
+  await open('half.glb', good.subarray(0, 1000));
+  await expect(messages(page)).toHaveText([/^half cannot be used\. \S/]);
+  await expect(avatars(page)).toHaveValue('robot');
+  expect(await isGreen()).toBe(true);
+  expect(await tracks(page)).toEqual(['live']);
+
+  // It is still there for the next time.
+  await page.getByRole('button', { name: 'Stop the webcam' }).click();
+  await clickGoLive(page);
+  await expectFace(page);
+  await expect(avatars(page)).toHaveValue('robot');
+  expect(await isGreen()).toBe(true);
 });
 
 test('says what is missing, and the avatar goes to rest', async ({ page }) => {
@@ -350,6 +408,12 @@ test('ends without a tracker or an avatar, says why and can be tried again', asy
   await expect(messages(page)).toHaveText(['The avatar cannot be shown. It has no head.']);
   await expect(state(page)).toHaveAttribute('data-state', 'empty');
   expect(await calls(page)).toEqual(['new', 'close']);
+  // One of your own that is damaged would be in the way every time.
+  await clickGoLive(page);
+  await expect(messages(page)).toHaveText(['The avatar cannot be shown. It has no head.']);
+  await expect
+    .poll(() => page.evaluate(() => window.fakeAvatar.source))
+    .toBe('models/test-avatar.glb');
   await page.evaluate(() => delete window.avatarProblem);
 
   const worker = /\/assets\/live-worker-[^/]*\.js$/;

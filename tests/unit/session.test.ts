@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../src/audio/messages';
 import type { ChannelSettings } from '../../src/audio/mixer';
+import { looks } from '../../src/avatar/looks';
 import type { Speaker } from '../../src/studio/speaker';
 import { NATURAL } from '../../src/voice/settings';
 
@@ -53,6 +54,7 @@ const speaker = (file: File) =>
   }) as unknown as Speaker;
 const anna = new File([], 'anna.mp4');
 const jonas = new File([], 'jonas.mp4');
+const robot = { name: 'robot', source: new Blob() };
 
 let session: InstanceType<typeof Session>;
 let messages: string[];
@@ -182,16 +184,18 @@ describe('avatars', () => {
   it('shows the one that has been loaded, or tells its speaker what is wrong', async () => {
     await session.add([anna]);
     const [who] = session.speakers as [Speaker];
-    const file = new File([], 'robot.glb');
     vi.mocked(who.puppet.load).mockRejectedValueOnce(new Error('The bone Head is missing.'));
-    await session.dress(who, file);
-    expect(who.puppet.problem).toBe('robot.glb cannot be used. The bone Head is missing.');
+    await session.dress(who, robot);
+    expect(who.puppet.problem).toBe('robot cannot be used. The bone Head is missing.');
     expect(session.avatars).toBe(false);
+    expect(looks).not.toContain(robot);
 
-    await session.dress(who, file);
-    expect(who.puppet.load).toHaveBeenLastCalledWith(file);
+    await session.dress(who, robot);
+    expect(who.puppet.load).toHaveBeenLastCalledWith(robot);
     expect(who.puppet.problem).toBe('');
     expect(session.avatars).toBe(true);
+    // Now the others can have it, too.
+    expect(looks).toContain(robot);
   });
 
   it('leaves the videos alone when somebody decides for them while a file is loaded', async () => {
@@ -200,7 +204,7 @@ describe('avatars', () => {
     const load = async ({ puppet }: Speaker, meanwhile: () => void) => {
       const loaded = Promise.withResolvers<void>();
       vi.mocked(puppet.load).mockReturnValueOnce(loaded.promise);
-      const dressed = session.dress(first, new File([], 'robot.glb'));
+      const dressed = session.dress(first, robot);
       meanwhile();
       loaded.resolve();
       await dressed;

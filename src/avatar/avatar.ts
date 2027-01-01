@@ -29,10 +29,8 @@ import {
   SPEAKER_MATERIAL,
 } from './contract';
 import { Follower } from './follower';
+import { type Look, TEST_LOOK } from './looks';
 import { headRotation, type Link, linkShapes, showWeights, turnsWith } from './rig';
-
-/** An absolute address: it has to work from any folder the app is served from. */
-export const TEST_AVATAR = new URL('models/test-avatar.glb', document.baseURI).href;
 
 /** Screens run at up to 240 Hz. More than about 60 pictures per second would be wasted. */
 const SHORTEST_MS = 13;
@@ -150,17 +148,17 @@ export class Avatar {
   }
 
   /**
-   * Show another figure: an address of our own, or the bytes of a GLB file. Throws AvatarError with
-   * everything that is missing, and keeps the figure that it had.
+   * Show another figure: an address of our own, or a GLB file. Throws AvatarError with everything
+   * that is missing, and keeps the figure that it had.
    */
-  async load(source: string | ArrayBuffer = TEST_AVATAR): Promise<void> {
-    let data = source;
-    if (typeof data === 'string') {
-      const response = await fetch(data);
-      if (!response.ok) throw new AvatarError([`It could not be loaded (${response.status}).`]);
-      data = await response.arrayBuffer();
-    }
-    const figure = await readFigure(data);
+  async load(source: Look['source'] = TEST_LOOK.source): Promise<void> {
+    let file: Blob | Response;
+    if (typeof source === 'string') {
+      // The app may be served from any folder.
+      file = await fetch(new URL(source, document.baseURI));
+      if (!file.ok) throw new AvatarError([`It could not be loaded (${file.status}).`]);
+    } else file = source;
+    const figure = await readFigure(await file.arrayBuffer());
     if (this.closed) return dispose(figure.root);
     this.clear();
     this.figure = figure;

@@ -847,20 +847,26 @@ input[type='range'] {
   gap: 6px;
   padding-bottom: 12px;
 }
-.figure p {
+.figure label {
   display: flex;
   flex: 1;
+  align-items: center;
   gap: 10px;
   min-width: 140px;
 }
 .figure span {
   color: var(--bone-2);
 }
-.figure b {
-  overflow: hidden;
+.figure select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
   font-weight: 550;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--wall-up);
+  border: 1px solid var(--wall-key);
+  border-radius: 4px;
 }
 .figure button,
 .problem button {
@@ -1435,6 +1441,23 @@ input[type='range'] {
 /* As in a mirror: whoever leans to the left sees both pictures do that. */
 .live:has(#mirror:checked) .glass {
   transform: scaleX(-1);
+}
+
+/* Whoever is on the plate can be changed there. */
+.live .names :is(select, button) {
+  pointer-events: auto;
+}
+.live .names :is(select, button):disabled {
+  display: none;
+}
+.names select {
+  min-width: 0;
+  border: 0;
+  cursor: pointer;
+  field-sizing: content;
+}
+.live .names :is(select, button):hover {
+  background: var(--wall-up);
 }
 
 .live .transport {

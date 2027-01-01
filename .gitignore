@@ -19,6 +19,9 @@ output/
 *.[oO][gG][gG]
 *.[oO][pP][uU][sS]
 
+# Your own avatars belong to you.
+avatars/
+
 # Node / build
 node_modules/
 dist/

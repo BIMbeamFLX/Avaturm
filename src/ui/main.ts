@@ -218,6 +218,8 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === 'Escape') target.blur();
     return;
   }
+  // So do lists.
+  if (target.matches('select')) return;
   if (session.speakers.length === 0) return;
   // Buttons need the space bar, the volume its arrows. Faders stand upright: up and down will do.
   if (target.matches('button, [type="checkbox"]') && e.key === ' ') return;
