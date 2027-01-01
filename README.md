@@ -48,9 +48,10 @@ them.
 
 *The person in this picture is drawn, too.*
 
-Allow the webcam when the browser asks. It is on as long as the red sign says **On air**, also while
-the page is hidden. **Stop the webcam** switches it off. Nothing from it is recorded or kept, and the
-microphone is not used. Recordings in the studio stay as they are.
+With recordings open, press **Webcam** at the top. Allow the webcam when the browser asks. It is on as
+long as the red sign in this view says **On air**, also while the page is hidden. **Stop the webcam**
+switches it off. Nothing from it is recorded or kept, and the microphone is not used. Recordings in
+the studio stay as they are. Live shows the test avatar, not one of your own.
 
 If the avatar looks down or lifts its brows while you do not, press **Set neutral face** and look
 straight ahead until the countdown on the button is over. The avatar then shows how you differ from
@@ -91,7 +92,7 @@ tracks are one file per speaker: if the browser asks whether it may download sev
 - **Live needs a computer that is not busy.** On a laptop with an i9-13900HX the avatar followed every
   picture of a drawn face, 30 per second in Chromium and 23 in Firefox, 26 milliseconds after the
   browser had it. While other programs kept the graphics card busy, it took 72 milliseconds in
-  Chromium. What the webcam itself needs comes on top. The line at the bottom shows your numbers.
+  Chromium. Webcam, smoothing and screen come on top. The line at the bottom shows your numbers.
 - **Live needs a page in sight.** The avatar stands still while its page is in the background.
 - **Tracking takes time.** On the same laptop, busy with other work, Chromium got through about 90
   pictures per second and Firefox through 45, all speakers together. Three people who talk for an

@@ -2,7 +2,7 @@
 
 The webcam on the left, a 3D avatar on the right that does the same at the same time. Everything runs
 in the page. This page decides camera, tracking, timing and the view. The avatar (file, names, mapping,
-smoothing, drawing) is decided by the avatar contract; here it is a class with five calls.
+drawing) is decided by the [avatar contract](avatar-contract.md); here it is a class with five calls.
 
 ## Goal
 
@@ -207,7 +207,7 @@ freezes and can be unplugged.
 | `tests/e2e/webcam-request.spec.ts`: the webcam that each browser has for tests | L2, L13, L37 |
 | `tests/e2e/offline.spec.ts` | L40 |
 | Measurement as in L29 | L27, L28, A1 |
-| Tests of the avatar contract | A2 to A5 |
+| `tests/unit/avatar-*.test.ts`, `tests/e2e/avatar.spec.ts` | A2 to A5 |
 | **Open:** a person at a real webcam | L16 (cover the window and come back), L30; the light goes out on Stop; the texts lead to the right place in Chrome, Edge and Firefox, also when Windows forbids the webcam; the avatar follows a real face |
 
 ## Open decisions

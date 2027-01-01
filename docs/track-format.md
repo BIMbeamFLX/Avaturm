@@ -1,7 +1,7 @@
 # Track format
 
 A track holds the face of one speaker for every frame of one video. It is a JSON file named
-`<video>.track.json`. The avatar is driven by this file alone; the video is not needed any more.
+`<video>.track.json`. It holds all that moves an avatar. The app cannot open it, so keep the video.
 
 ```json
 {
