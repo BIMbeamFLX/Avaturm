@@ -1,3 +1,4 @@
+import { type Mesh, type Object3D, SkinnedMesh } from 'three';
 import { multiply, type Quat } from '../track/pose';
 
 /** The part of a three.js mesh that shapes need. */
@@ -25,6 +26,21 @@ export function linkShapes(names: readonly string[], meshes: readonly Shaped[]):
         : [],
     ),
   );
+}
+
+/** Whether a mesh turns with the head: it hangs on the bone, or a point of it is tied there. */
+export function turnsWith(head: Object3D, mesh: Mesh): boolean {
+  const isBelow = (o: Object3D | null): boolean => o !== null && (o === head || isBelow(o.parent));
+  if (!(mesh instanceof SkinnedMesh)) return isBelow(mesh);
+  const { skinIndex, skinWeight } = mesh.geometry.attributes;
+  const turns = mesh.skeleton.bones.map(isBelow);
+  for (let i = 0; i < 4 * (skinIndex?.count ?? 0); i++) {
+    const [point, k] = [Math.floor(i / 4), i % 4];
+    if (skinWeight!.getComponent(point, k) > 0 && turns[skinIndex!.getComponent(point, k)]) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Weights below this are noise. The graphics card skips a shape only at exactly 0. */

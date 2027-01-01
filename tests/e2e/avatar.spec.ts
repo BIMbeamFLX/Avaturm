@@ -218,22 +218,52 @@ test('it is drawn when something changes, at most 80 times per second', async ({
 
 test('a file that does not fit is refused, and the avatar stays', async ({ page }) => {
   await openStage(page);
-  const broken = editGlb(await readFile('public/models/test-avatar.glb'), (gltf) => {
+  const good = await readFile('public/models/test-avatar.glb');
+  const broken = editGlb(good, (gltf) => {
     for (const { extras } of gltf.meshes!) {
       const names = (extras?.targetNames ?? []) as string[];
       if (names.includes('jawOpen')) names[names.indexOf('jawOpen')] = 'JawOpen';
     }
   });
-  await page.route('**/broken.glb', (route) => route.fulfill({ body: Buffer.from(broken) }));
+  // The skin has both bones, but all points of the face are tied to the first one, the body.
+  const ties = new Uint8Array(new Float32Array(4 * 5000).map((_, i) => (i % 4 ? 0 : 1)).buffer);
+  const loose = editGlb(
+    good,
+    (gltf, at) => {
+      const { accessors, bufferViews } = gltf as unknown as Record<string, { count: number }[]>;
+      const add = (list: object[], what: object) => list.push(what) - 1;
+      const view = add(bufferViews!, { buffer: 0, byteOffset: at, byteLength: ties.length });
+      for (const node of gltf.nodes!) {
+        const { extras, primitives } = gltf.meshes![node.mesh ?? -1] ?? {};
+        if (!extras) continue;
+        const { attributes } = primitives![0] as unknown as { attributes: Record<string, number> };
+        const all = { count: accessors![attributes.POSITION!]!.count, type: 'VEC4' };
+        // Without data, every number is 0.
+        attributes.JOINTS_0 = add(accessors!, { ...all, componentType: 5121 });
+        attributes.WEIGHTS_0 = add(accessors!, { ...all, componentType: 5126, bufferView: view });
+        node.skin = 0;
+      }
+      gltf.buffers = [{ byteLength: at + ties.length } as object];
+    },
+    ties,
+  );
+  for (const [name, file] of Object.entries({ broken, loose })) {
+    await page.route(`**/${name}.glb`, (route) => route.fulfill({ body: Buffer.from(file) }));
+  }
   const messages = await page.evaluate(async () => {
     const { avatar } = window.stage;
     await avatar.load();
     const message = (source: string) => avatar.load(source).then(() => '', (e: Error) => e.message);
-    return [await message('/broken.glb'), await message('/index.html')];
+    return [
+      await message('/broken.glb'),
+      await message('/index.html'),
+      await message('/loose.glb'),
+    ];
   });
   expect(messages).toEqual([
     'The shape jawOpen (the file has JawOpen) is missing.',
     'It is not a GLB file.',
+    'No mesh with shapes follows the bone Head.',
   ]);
   expect((await look(page, { jawOpen: 1 })).changed).toBeGreaterThan(5);
 });
@@ -275,6 +305,64 @@ test('the textures inside a file are shown', async ({ page }) => {
   expect(middle[2]).toBeGreaterThan(100);
   expect(middle[0]).toBeLessThan(middle[2]! / 2);
   expect(errors).toEqual([]);
+});
+
+test('lights and sliders of the file do not count', async ({ page }) => {
+  const errors = await openStage(page);
+  // A lamp that would make everything white, and a shape of no interest that is up.
+  const lit = editGlb(await readFile('public/models/test-avatar.glb'), (gltf) => {
+    const lights = { KHR_lights_punctual: { lights: [{ type: 'directional', intensity: 1000 }] } };
+    Object.assign(gltf, { extensionsUsed: ['KHR_lights_punctual'], extensions: lights });
+    const lamp = { extensions: { KHR_lights_punctual: { light: 0 } } };
+    gltf.scenes![0]!.nodes!.push(gltf.nodes!.push(lamp as object) - 1);
+    for (const mesh of gltf.meshes!) {
+      const names = (mesh.extras?.targetNames ?? []) as string[];
+      const jaw = names.indexOf('jawOpen');
+      if (jaw < 0) continue;
+      const { targets } = mesh.primitives[0]!;
+      targets!.push(targets![jaw]!);
+      Object.assign(mesh, { weights: [...names.map(() => 0), 1] });
+      names.push('tongueOut');
+    }
+  });
+  await page.route('**/lit.glb', (route) => route.fulfill({ body: Buffer.from(lit) }));
+  const different = await page.evaluate(async () => {
+    const { avatar, canvas } = window.stage;
+    const copy = new OffscreenCanvas(300, 300).getContext('2d')!;
+    let now = performance.now();
+    const picture = async (source?: string) => {
+      await avatar.load(source);
+      avatar.draw((now += 5000));
+      copy.clearRect(0, 0, 300, 300);
+      copy.drawImage(canvas, 0, 0, 300, 300);
+      return copy.getImageData(0, 0, 300, 300).data;
+    };
+    const [plain, other] = [await picture(), await picture('/lit.glb')];
+    return plain.filter((v, i) => Math.abs(v - other[i]!) > 10).length;
+  });
+  expect(different).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('it stays sharp when its window moves to a finer screen', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Playwright can change the screen only here.');
+  await openStage(page);
+  const width = () =>
+    page.evaluate(() => {
+      const { avatar, canvas } = window.stage;
+      avatar.draw(performance.now() + 1000);
+      return canvas.width;
+    });
+  await page.evaluate(() => window.stage.avatar.load());
+  expect(await width()).toBe(300);
+  const { width: w, height } = page.viewportSize()!;
+  const finer = { width: w, height, deviceScaleFactor: 2, mobile: false };
+  await (await context.newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', finer);
+  await expect.poll(width).toBe(600);
 });
 
 test('it comes back when the graphics card was gone for a while', async ({ page }) => {

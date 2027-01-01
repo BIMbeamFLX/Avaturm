@@ -2,6 +2,7 @@ import {
   type Bone,
   DirectionalLight,
   HemisphereLight,
+  Light,
   type Material,
   MathUtils,
   Mesh,
@@ -10,6 +11,8 @@ import {
   PerspectiveCamera,
   Quaternion,
   Scene,
+  SkinnedMesh,
+  Texture,
   Vector3,
   WebGLRenderer,
 } from 'three';
@@ -17,9 +20,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BLENDSHAPE_NAMES } from '../track/blendshapes';
 import type { TrackedFrame, TrackFrame } from '../track/format';
 import type { Quat } from '../track/pose';
-import { AvatarError, checkAvatar, findHead, readGlb, SPEAKER_MATERIAL } from './contract';
+import {
+  AvatarError,
+  checkAvatar,
+  findHead,
+  LOOSE_FACE,
+  readGlb,
+  SPEAKER_MATERIAL,
+} from './contract';
 import { Follower } from './follower';
-import { headRotation, type Link, linkShapes, showWeights } from './rig';
+import { headRotation, type Link, linkShapes, showWeights, turnsWith } from './rig';
 
 /** An absolute address: it has to work from any folder the app is served from. */
 export const TEST_AVATAR = new URL('models/test-avatar.glb', document.baseURI).href;
@@ -32,6 +42,9 @@ const SHORTEST_MS = 13;
  */
 const FRAME = { height: 0.42, width: 0.28, bottom: -0.165, lowest: -0.2 };
 const LENS = 24;
+
+/** Points of the picture per CSS pixel. Nobody sees more than two. */
+const fineness = () => Math.min(devicePixelRatio, 2);
 
 /** A loaded figure: what it looks like, and the strings it hangs on. */
 interface Figure {
@@ -53,14 +66,17 @@ const materials = (root: Object3D): Material[] => {
   return [...all];
 };
 
-/** Free everything that is on the graphics card. */
+/** Free everything that is on the graphics card, and the pictures that came with the file. */
 function dispose(root: Object3D): void {
   root.traverse((o) => {
     if (o instanceof Mesh) o.geometry.dispose();
+    if (o instanceof SkinnedMesh) o.skeleton.dispose();
   });
   for (const material of materials(root)) {
     for (const value of Object.values(material)) {
-      if (value && typeof value === 'object' && 'isTexture' in value) value.dispose();
+      if (!(value instanceof Texture)) continue;
+      value.dispose();
+      if (value.image instanceof ImageBitmap) value.image.close();
     }
     material.dispose();
   }
@@ -79,11 +95,20 @@ async function readFigure(data: ArrayBuffer): Promise<Figure> {
   root.updateMatrixWorld(true);
   const meshes: Mesh[] = [];
   root.traverse((o) => {
+    // The app has its own light.
+    if (o instanceof Light) o.intensity = 0;
     if (!(o instanceof Mesh)) return;
     meshes.push(o);
+    // Sliders that were up when the file was written would stay up.
+    o.morphTargetInfluences?.fill(0);
     // The head leaves the box that it had at rest.
     o.frustumCulled = false;
   });
+  // The check knows which bones a skin has, but not if they hold any point of the face.
+  if (!meshes.some((mesh) => mesh.morphTargetDictionary && turnsWith(head, mesh))) {
+    dispose(root);
+    throw new AvatarError([LOOSE_FACE]);
+  }
   return {
     root,
     head,
@@ -167,6 +192,8 @@ export class Avatar {
     const passed = now - this.at;
     if (passed < SHORTEST_MS || !this.figure) return;
     this.at = now;
+    // It changes without a new size when the window moves to another screen.
+    if (this.renderer.getPixelRatio() !== fineness()) this.stale = true;
     const moved = this.follower.step(passed / 1000);
     if ((!moved && !this.stale) || !this.fit()) return;
     this.stale = false;
@@ -208,9 +235,8 @@ export class Avatar {
   private fit(): boolean {
     const { clientWidth: width, clientHeight: height } = this.canvas;
     if (!width || !height) return false;
-    const ratio = Math.min(devicePixelRatio, 2);
     if (this.stale) {
-      this.renderer.setPixelRatio(ratio);
+      this.renderer.setPixelRatio(fineness());
       this.renderer.setSize(width, height, false);
       this.camera.aspect = width / height;
       const tall = Math.max(FRAME.height, FRAME.width / this.camera.aspect);

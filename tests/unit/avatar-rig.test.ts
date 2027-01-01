@@ -1,5 +1,6 @@
+import { Bone, BufferGeometry, Float32BufferAttribute, Mesh, Skeleton, SkinnedMesh } from 'three';
 import { describe, expect, test } from 'vitest';
-import { headRotation, linkShapes, showWeights } from '../../src/avatar/rig';
+import { headRotation, linkShapes, showWeights, turnsWith } from '../../src/avatar/rig';
 import { multiply, type Quat } from '../../src/track/pose';
 
 describe('weights', () => {
@@ -24,6 +25,34 @@ describe('weights', () => {
     showWeights(links, [0.0101]);
     expect(face.morphTargetInfluences[0]).toBeLessThan(0.0002);
   });
+});
+
+test('a mesh turns with the head when one of its points is tied to it, or to a bone on it', () => {
+  const [body, head, ear] = [new Bone(), new Bone(), new Bone()];
+  body.add(head);
+  head.add(ear);
+  const tiedTo = (...weights: [body: number, head: number, ear: number]) => {
+    const geometry = new BufferGeometry();
+    const points = [
+      [1, 0, 0],
+      weights,
+    ];
+    const list = (all: number[][]) => new Float32BufferAttribute(all.flatMap((p) => [...p, 0]), 4);
+    geometry.setAttribute('skinIndex', list(points.map(() => [0, 1, 2])));
+    geometry.setAttribute('skinWeight', list(points));
+    const mesh = new SkinnedMesh(geometry);
+    mesh.bind(new Skeleton([body, head, ear]));
+    return turnsWith(head, mesh);
+  };
+  expect(tiedTo(0.4, 0.6, 0)).toBe(true);
+  expect(tiedTo(0, 0, 1)).toBe(true);
+  // The skin knows the head, as all skins from Blender do. That is not enough.
+  expect(tiedTo(1, 0, 0)).toBe(false);
+
+  const glasses = new Mesh();
+  expect(turnsWith(head, glasses)).toBe(false);
+  ear.add(glasses);
+  expect(turnsWith(head, glasses)).toBe(true);
 });
 
 describe('headRotation', () => {
