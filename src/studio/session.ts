@@ -362,6 +362,8 @@ export class Session {
     this.peaks.master = Math.max(peaks.master, this.peaks.master);
     if (this.playing && state === 'paused' && position >= this.duration * SAMPLE_RATE) {
       this.playing = false;
+      // After Play and a jump to the end it has not got going yet, and a further jump would play.
+      this.ready?.pause();
       this.onchange();
     }
   }

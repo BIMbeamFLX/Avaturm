@@ -127,7 +127,7 @@ export class Speaker {
     this.feed.open(this.inFile(time));
   }
 
-  /** Call once per animation frame while playing. */
+  /** Call once per animation frame with the playhead. */
   tick(time: number): void {
     if (time >= this.offset) this.feed.tick(this.inFile(time));
   }

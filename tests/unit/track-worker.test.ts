@@ -23,6 +23,9 @@ let sight: object = NOBODY;
 /** Pictures at which the decoder stops, and how often each of them still does. */
 let broken = new Map<number, number>();
 let trouble = 'EncodingError';
+/** The graphics driver goes down when a decoder stops. */
+let driverFails = false;
+let stops = 0;
 /** Waiting is over at once here. How long it would have taken: */
 let waited: number[] = [];
 vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => {
@@ -57,6 +60,7 @@ vi.mock('mediabunny', () => {
           const left = broken.get(i) ?? 0;
           if (left > 0) {
             broken.set(i, left - 1);
+            stops++;
             throw new DOMException('Decoding error.', trouble);
           }
           if (i >= first) yield { timestamp: TIMES[i], draw() {}, close() {} };
@@ -76,7 +80,7 @@ vi.mock('../../src/track/tracker', async (original) => ({
       close() {},
     },
     delegate: 'CPU',
-    isBlind: () => false,
+    isBlind: () => driverFails && stops > 0,
   }),
 }));
 
@@ -121,6 +125,7 @@ const rounded = (pictures: readonly number[]) => pictures.map((t) => Number(t.to
 
 beforeEach(() => {
   [looked, sight, broken, trouble, waited] = [[], NOBODY, new Map(), 'EncodingError', []];
+  [driverFails, stops] = [false, 0];
 });
 
 it('gives every picture to exactly one stretch', async () => {
@@ -167,6 +172,12 @@ it('loses nothing when the decoder has only crashed, and gives it time to come b
   broken.set(700, 1);
   expect(await times([0, 60])).toEqual(rounded(TIMES.slice(1, 1501)));
   expect(waited.filter((ms) => ms >= 1000)).toEqual([3000, 3000]);
+});
+
+it('does not take a stretch for done whose end went down with the graphics driver', async () => {
+  driverFails = true;
+  for (let i = 1400; i < 1600; i++) broken.set(i, Infinity);
+  await expect(track(0, 60)).rejects.toThrow('graphics driver');
 });
 
 it('does not take other troubles for damage', async () => {

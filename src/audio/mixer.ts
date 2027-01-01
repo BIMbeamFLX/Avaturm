@@ -59,8 +59,10 @@ export class Mixer {
     return this.channel(index).queue;
   }
 
+  /** A speaker whose file is not open yet gets these again when it is. */
   set(index: number, { voice, audible }: ChannelSettings): void {
-    const channel = this.channel(index);
+    const channel = this.channels[index];
+    if (!channel) return;
     channel.chain.set(voice);
     channel.audible = audible;
   }

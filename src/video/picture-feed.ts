@@ -66,7 +66,8 @@ export class PictureFeed {
       if (current) this.retryAt = performance.now() + RETRY_MS;
     } else if (current) {
       this.queue.push(news);
-      // While paused nobody ticks. A video that begins later shows its first picture until then.
+      // Nobody ticks before the speaker's start, and pictures may begin later than the sound. Until
+      // then the first one is shown.
       this.tick(news.first ? Math.max(this.now, news.t) : this.now);
     } else if (news.first) {
       // While scrubbing, the picture of an older jump is better than none.

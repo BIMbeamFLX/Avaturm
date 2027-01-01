@@ -54,7 +54,10 @@ describe('LiveTrack', () => {
     ]);
   });
 
-  it('knows where pictures are missing, in the middle and at the end', () => {
+  it('knows where pictures are missing, at the start, in the middle and at the end', () => {
+    const late = new LiveTrack();
+    late.append(batch(100, [true]));
+    expect(late.missing(5)).toEqual([{ from: 0, to: 4 }]);
     expect(track.missing(103 / 25 + 0.9)).toEqual([{ from: 20 / 25, to: 100 / 25 }]);
     expect(track.missing(10)).toEqual([
       { from: 20 / 25, to: 100 / 25 },

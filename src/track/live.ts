@@ -129,9 +129,9 @@ export class LiveTrack {
     return this.spans().faceless;
   }
 
-  /** Stretches of more than a second without any picture, up to the end of the video. */
+  /** Stretches of more than a second without any picture, from the start to the end of the video. */
   missing(duration: number): Span[] {
-    return this.tracked
+    return [{ from: 0, to: 0 }, ...this.tracked]
       .map(({ to }, i, all) => ({ from: to, to: all[i + 1]?.from ?? duration }))
       .filter(({ from, to }) => to - from > 1);
   }

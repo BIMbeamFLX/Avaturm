@@ -72,6 +72,10 @@ async function run(job: ToWorker & { type: 'start' }) {
   // Through a transparent picture, the one before it would show.
   context.globalCompositeOperation = 'copy';
 
+  const checkDriver = () => {
+    if (isBlind()) throw new Error('The browser lost its graphics driver.');
+  };
+
   const frames: TrackFrame[] = [];
   const outlines: (NormalizedLandmark[] | undefined)[] = [];
   let lastT = -1;
@@ -96,7 +100,7 @@ async function run(job: ToWorker & { type: 'start' }) {
     sample.close();
 
     const result = landmarker.detectForVideo(canvas, t * 1000);
-    if (isBlind()) throw new Error('The browser lost its graphics driver.');
+    checkDriver();
     if (t < from) continue;
     frames.push(resultToFrame(t, result));
     outlines.push(result.faceLandmarks[0]);
@@ -115,6 +119,8 @@ async function run(job: ToWorker & { type: 'start' }) {
     // Let messages in; detection itself never yields.
     await new Promise((resolve) => setTimeout(resolve));
   }
+  // Decoders that went down with the driver have left a hole.
+  checkDriver();
   landmarker.close();
   report();
   post({ type: 'done', lines: new Blob([serializeFrames(frames)]) });

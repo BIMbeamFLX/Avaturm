@@ -16,8 +16,6 @@ import { type DecodedBlock, type PcmChunk, placeOnTimeline } from './timeline';
 const RUN_UP_SECONDS = 0.2;
 /** Packets that wait in front of the decoder. With fewer of them, Firefox takes longer. */
 const QUEUE = 16;
-/** Packets that are left out at once at most, where many are damaged: about a second. */
-const LONGEST_STEP = 64;
 
 /** The sound of a file, or null if it has none that this browser can decode. */
 export async function openAudio(file: Blob): Promise<InputAudioTrack | null> {
@@ -42,7 +40,7 @@ export function decodeAudio(
   return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS, onloss));
 }
 
-/** Where a packet is damaged, the sound has a hole. */
+/** Where packets are damaged, the sound has a hole. */
 async function* decodedBlocks(
   track: InputAudioTrack,
   from: number,
@@ -58,31 +56,40 @@ async function* decodedBlocks(
   const sink = new EncodedPacketSink(track);
   const config = (await track.getDecoderConfig())!;
   let start = (await sink.getKeyPacket(from)) ?? (await sink.getFirstKeyPacket());
-  let step = 1;
+  /** The last packet that is known to be damaged, and where the hole around it begins. */
+  let damaged: EncodedPacket | null = null;
+  let hole: number | null = null;
+  /** So many packets behind the damaged one the decoder starts again. */
+  let leap = 0;
+  let found = false;
   while (start) {
     const unheard: EncodedPacket[] = [];
     try {
       for await (const block of decodePackets(config, sink.packets(start), unheard)) {
-        step = 1;
+        if (leap > 1) break;
+        if (hole !== null) onloss(block.timestamp - hole);
+        hole = null;
+        leap = 0;
+        found = false;
         yield block;
       }
-      return;
+      if (leap <= 1) break;
+      found = true;
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
-      // Go on behind the damaged packet. The steps grow while nothing comes out, or a file that is
-      // damaged from end to end would take for ever.
-      const damaged = unheard[0];
-      if (!damaged) return;
-      start = damaged;
-      let end = damaged.timestamp;
-      for (let i = 0; start && i < step; i++) {
-        end = start.timestamp + start.duration;
-        start = await sink.getNextKeyPacket(start);
-      }
-      onloss((start?.timestamp ?? end) - damaged.timestamp);
-      step = Math.min(LONGEST_STEP, 2 * step);
+      damaged = unheard[0] ?? null;
+      hole ??= damaged?.timestamp ?? null;
     }
+    // The leaps double until there is sound again, or a file that is damaged from end to end would
+    // take for ever. Then they halve, to find where the sound begins.
+    do {
+      leap = Math.max(1, found ? leap / 2 : 2 * leap);
+      start = damaged;
+      for (let i = 0; start && i < leap; i++) start = await sink.getNextKeyPacket(start);
+      found ||= !start;
+    } while (!start && leap > 1);
   }
+  if (damaged && hole !== null) onloss(damaged.timestamp + damaged.duration - hole);
 }
 
 /**

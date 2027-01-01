@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Status } from '../../src/audio/messages';
 import type { ChannelSettings } from '../../src/audio/mixer';
 import type { Speaker } from '../../src/studio/speaker';
 import { NATURAL } from '../../src/voice/settings';
 
 const player = vi.hoisted(() => ({
   time: 0,
+  onstatus: (_: Status) => {},
   ongone: (_: number) => {},
   open: vi.fn(async () => {}),
   channels: vi.fn((_: ChannelSettings[]) => {}),
@@ -189,6 +191,14 @@ describe('two speakers', () => {
     player.play.mockClear();
     session.seek(3);
     expect(player.play).toHaveBeenCalled();
+  });
+
+  it('stops the player, too, when it takes the episode for over', async () => {
+    await session.togglePlay();
+    const peaks = { channels: [], master: 0 };
+    player.onstatus({ epoch: 1, state: 'paused', position: 480_000, at: 0, peaks });
+    expect(session.playing).toBe(false);
+    expect(player.pause).toHaveBeenCalled();
   });
 
   it('leaves failed speakers out of the progress', () => {

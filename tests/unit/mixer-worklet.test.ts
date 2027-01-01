@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { BLOCK, SAMPLE_RATE } from '../../src/audio/format';
 import type { Feed, Status, ToFeeder, ToWorklet } from '../../src/audio/messages';
+import { NATURAL } from '../../src/voice/settings';
 
 /** What a browser gives an audio worklet. */
 interface Processor {
@@ -119,6 +120,9 @@ test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wa
       },
     };
     send({ type: 'open', speakers: 1, feed: feed as unknown as MessagePort });
+    // The file of a second speaker is still to come. An error would silence a browser for good.
+    const channel = { voice: NATURAL, audible: true };
+    send({ type: 'channels', channels: [channel, channel] });
     send({ type: 'seek', epoch, position: 0, offsets: [0], length: LENGTH });
   };
   const sound: number[] = [];

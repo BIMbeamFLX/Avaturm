@@ -8,8 +8,6 @@ import type { PcmChunk } from './timeline';
 const AHEAD = 1.5 * SAMPLE_RATE;
 /** Small decoder blocks are sent together, so the audio thread has less to unpack. */
 const BATCH = 4800;
-/** While the playhead is dragged, a jump comes with every picture. Only the last one is worth it. */
-const SETTLE_MS = 30;
 /** Wait this long before reading a file again that could not be read. Its disk may come back. */
 const RETRY_MS = 1000;
 
@@ -32,6 +30,11 @@ function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
   let epoch = -1;
   let at: number[] = [];
   let wake = Promise.withResolvers<void>();
+  /**
+   * One search at a time per file. While the playhead is dragged, a jump comes with every picture,
+   * and searches that are outdated would stand in the way of the last one.
+   */
+  const searches = files.map(() => Promise.resolve());
   /** Files that could not be read the last time. */
   const gone = new Set<number>();
 
@@ -41,6 +44,7 @@ function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
   };
 
   const pour = async (index: number, own: number) => {
+    if (own !== epoch) return;
     if (tracks[index] === undefined) tracks[index] = await openAudio(files[index]!);
     const track = tracks[index];
     if (track) {
@@ -57,10 +61,11 @@ function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
   };
 
   const feed = async (index: number, own: number) => {
-    await pause(SETTLE_MS);
     while (own === epoch) {
+      const search = searches[index]!.then(() => pour(index, own));
+      searches[index] = search.catch(() => {});
       try {
-        return await pour(index, own);
+        return await search;
       } catch {
         if (own !== epoch) return;
         // Silent for now, so the others can go on.

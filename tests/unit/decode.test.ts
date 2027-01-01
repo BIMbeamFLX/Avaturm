@@ -174,18 +174,27 @@ it('leaves out a damaged packet and nothing else', async () => {
   expect(heard.has(2)).toBe(false);
 });
 
-it('loses little more than what is damaged, and says how much', async () => {
-  let lost = 0;
-  const file = await record({ seconds: 15, damaged: (i) => i >= 100 && i < 360 });
-  const heard = await hear(file, 0, (seconds) => {
-    lost += seconds;
-  });
-  const back = [...heard.keys()].find((t) => t > 2)!;
-  expect(back).toBeGreaterThan(7.19);
-  expect(back).toBeLessThan(8.5);
-  expect(heard.get(back)).toBe(recorded(back));
-  expect(lost).toBeCloseTo(back - 2, 1);
-});
+it.each([
+  [2, 100],
+  [16, 100],
+  [260, 100],
+  // What follows is shorter than the damage.
+  [128, 522],
+])(
+  'loses only %i damaged packets from number %i on, and says how much that is',
+  async (count, first) => {
+    let lost = 0;
+    const damaged = (i: number) => i >= first && i < first + count;
+    const heard = await hear(await record({ seconds: 15, damaged }), 0, (seconds) => {
+      lost += seconds;
+    });
+    const back = [...heard.keys()].find((t) => t > first / 50)!;
+    expect(back).toBeCloseTo((first + count) / 50, 1);
+    for (const t of [back, 14.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+    expect(lost).toBeCloseTo(count / 50, 1);
+    expect(decoders).toBeLessThan(20);
+  },
+);
 
 it('soon gives up on sound that is damaged from end to end', async () => {
   let lost = 0;
@@ -194,7 +203,7 @@ it('soon gives up on sound that is damaged from end to end', async () => {
     lost += seconds;
   });
   expect(heard.size).toBe(0);
-  expect(decoders).toBeLessThan(60);
+  expect(decoders).toBeLessThan(30);
   expect(lost).toBeCloseTo(60, 1);
 });
 
