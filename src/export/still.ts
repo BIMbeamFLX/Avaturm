@@ -19,7 +19,7 @@ const GAP = 24;
 /** The tiles and the plates with the names look as on the stage, only larger. */
 const ROUND = 8;
 const PLATE = { left: 24, bottom: 34, height: 58, padding: 20, font: 31, round: 6 };
-const WALL = '#1d1512';
+const STAGE = '#1d1512';
 
 /** Where the speakers are seen: side by side, all of the same size. */
 export function tiles(count: number): Box[] {
@@ -51,23 +51,21 @@ export function drawStill(people: readonly { name: string; colour: string }[]): 
     front.fill();
   };
 
-  fill(WALL, 0, 0, WIDTH, HEIGHT, 0);
+  fill(STAGE, 0, 0, WIDTH, HEIGHT, 0);
   front.font = `650 ${PLATE.font}px ${look.fontFamily}`;
   front.textBaseline = 'middle';
   for (const [i, { x, y, width, height }] of tiles(people.length).entries()) {
     const { name, colour } = people[i]!;
-    const middle = [x + width / 2, y + 0.42 * height] as const;
-    const lamp = back.createRadialGradient(
-      ...[...middle, 0] as const,
-      ...[...middle, Math.hypot(width / 2, 0.58 * height)] as const,
-    );
+    const [cx, cy] = [x + width / 2, y + 0.42 * height];
+    const corner = Math.hypot(width / 2, 0.58 * height);
+    const lamp = back.createRadialGradient(cx, cy, 0, cx, cy, corner);
     lamp.addColorStop(0, `color-mix(in oklab, ${colour} 45%, ${well})`);
     lamp.addColorStop(0.7, well);
     back.fillStyle = lamp;
     back.fillRect(x, y, width, height);
 
     front.globalCompositeOperation = 'destination-out';
-    fill(WALL, x, y, width, height, ROUND);
+    fill(STAGE, x, y, width, height, ROUND);
     front.globalCompositeOperation = 'source-over';
     const text = fit(front, name, width - 2 * (PLATE.left + PLATE.padding));
     const left = x + PLATE.left;

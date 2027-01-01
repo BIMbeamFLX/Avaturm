@@ -113,8 +113,8 @@ function render(): void {
   for (const { what, button } of exports) {
     const share = exported?.what === what ? exported.done : null;
     // It goes on when everybody has left the table, and can be cancelled.
-    const isUseless = speakers.every((s) => what === 'audio' && !s.hasSound);
-    button.hidden = share === null && isUseless;
+    const hasContent = speakers.some((s) => what === 'video' || s.hasSound);
+    button.hidden = share === null && !hasContent;
     // Before the faces are tracked, the avatars do not know what to do.
     const isEarly = what === 'video' && tracked !== null;
     button.disabled = share === null && (exported !== null || isEarly);
