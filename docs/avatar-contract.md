@@ -1,7 +1,7 @@
 # Avatar contract
 
-What a 3D figure needs so that the app can move it. Every file is checked when it is loaded, and the
-app names everything that is missing at once.
+What a 3D figure needs so that the app can move it. Load it with **Load GLB** under **Face**. The app
+checks every file and names everything that is missing at once.
 
 [`public/models/test-avatar.glb`](../public/models/test-avatar.glb) fulfils the contract. Import it
 into Blender to see how it is made. [A script](../scripts/test-avatar.ts) calculates it.
@@ -96,8 +96,9 @@ These steps are tested with Blender 5.1.
    the face. Apply subdivision and other modifiers **before** you add shape keys. Blender cannot apply
    them afterwards, and they would be missing in the file.
 2. Add an armature with two bones: one for the body, its name is free, and its child `Head`.
-3. Parent every object to the armature: *Ctrl P → Armature Deform → With Empty Groups*. That adds the armature modifier
-   and a vertex group for each bone. Assign the head to the group `Head` with weight 1.
+3. Parent every object to the armature: *Ctrl P → Armature Deform → With Empty Groups*. That adds the
+   armature modifier and a vertex group for each bone. Assign the head to the group `Head` with
+   weight 1.
 4. Select the face and run this in the *Scripting* tab. It adds a shape key for every name that is
    still missing. Then model them one by one in Edit Mode.
 
@@ -133,6 +134,9 @@ These steps are tested with Blender 5.1.
    - *Data → Compression*: off
 
 ## What the app says
+
+A file that does not fit changes nothing: the avatar that was there stays. The message stands below
+the button.
 
 | Message | What to do |
 |---|---|
