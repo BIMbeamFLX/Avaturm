@@ -42,6 +42,17 @@ function median(counts: Uint32Array): number {
   return (place + 0.5) / PLACES;
 }
 
+/** The middle of a face, 0..1 of the picture. */
+export function middleOf(points: Uint16Array): { x: number; y: number } {
+  let [x, y] = [0, 0];
+  for (let i = 0; i < points.length; i += 2) {
+    x += points[i]!;
+    y += points[i + 1]!;
+  }
+  const whole = (points.length / 2) * 65536;
+  return { x: x / whole, y: y / whole };
+}
+
 /** One array after the other. */
 function concat<T extends FrameBatch[keyof FrameBatch]>(parts: readonly T[]): T {
   const size = parts.reduce((sum, part) => sum + part.length, 0);
@@ -145,15 +156,9 @@ export class LiveTrack {
     const frame = seen.indexOf(1);
     if (frame < 0) return;
     const size = points.length / t.length;
-    let x = 0;
-    let y = 0;
-    for (let i = frame * size; i < (frame + 1) * size; i += 2) {
-      x += points[i]!;
-      y += points[i + 1]!;
-    }
-    const place = (sum: number) => Math.floor((sum / (size / 2) / 65536) * PLACES);
-    this.columns[place(x)]!++;
-    this.rows[place(y)]!++;
+    const { x, y } = middleOf(points.subarray(frame * size, (frame + 1) * size));
+    this.columns[Math.floor(x * PLACES)]!++;
+    this.rows[Math.floor(y * PLACES)]!++;
     this.centre = { x: median(this.columns), y: median(this.rows) };
   }
 

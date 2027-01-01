@@ -1,6 +1,7 @@
 import { PEAKS_PER_SECOND } from '../audio/format';
 import type { Session } from '../studio/session';
 import type { Speaker } from '../studio/speaker';
+import { middleOf } from '../track/live';
 import { byId, clearCanvas, entriesFor, find, fromTemplate, setText } from './dom';
 import { clamp, onMeter, percent } from './numbers';
 import { toLight, type Voice, Wall } from './wall';
@@ -12,6 +13,10 @@ interface Tile {
   root: HTMLElement;
   /** Holds picture and outline. Moves inside the tile until the face is in the middle. */
   frame: HTMLElement;
+  /** The place of the face that is kept in the middle, 0..1 of the picture. Null: the usual one. */
+  centre: { x: number; y: number } | null;
+  /** Size of the tile, and where the picture lies in it. */
+  view: { width: number; height: number; left: number; top: number; w: number; h: number };
   outline: HTMLCanvasElement;
   pick: HTMLElement;
   plate: HTMLElement;
@@ -74,6 +79,7 @@ export class Stage {
       tile.level = Math.max(onMeter(channels[i] ?? 0), tile.level - elapsed * 1.5);
       const scale = `scaleX(${tile.level.toFixed(3)})`;
       if (tile.bar.style.transform !== scale) tile.bar.style.transform = scale;
+      this.follow(tile);
       this.drawOutline(tile);
     });
     this.drawWall(elapsed);
@@ -93,6 +99,8 @@ export class Stage {
       speaker,
       root,
       frame,
+      centre: null,
+      view: { width: 0, height: 0, left: 0, top: 0, w: 0, h: 0 },
       outline: find(root, '.outline'),
       pick,
       plate: find(root, '.plate'),
@@ -108,12 +116,13 @@ export class Stage {
   }
 
   /** Fill the tile with the picture and keep the face in the middle, as far as the picture goes. */
-  private place({ speaker, root, frame }: Tile, transition = ''): void {
+  private place(tile: Tile, transition = ''): void {
+    const { speaker, root, frame, centre } = tile;
     const { clientWidth: width, clientHeight: height } = root;
     const { canvas, tracking } = speaker;
     const scale = Math.max(width / canvas.width, height / canvas.height);
     const [w, h] = [canvas.width * scale, canvas.height * scale];
-    const { x, y } = tracking.track.centre;
+    const { x, y } = centre ?? tracking.track.centre;
     // Whole steps, so a small change of the average does not move the picture.
     const step = Math.max(8, width / 24);
     const left = clamp(Math.round((width * 0.5 - w * x) / step) * step, width - w, 0);
@@ -122,6 +131,20 @@ export class Stage {
     frame.style.width = `${w}px`;
     frame.style.height = `${h}px`;
     frame.style.transform = `translate(${left}px, ${top}px)`;
+    tile.view = { width, height, left, top, w, h };
+  }
+
+  /** Whoever moves to the edge of the tile, or out of it, is brought back into the middle. */
+  private follow(tile: Tile): void {
+    const { speaker, view } = tile;
+    const { face } = speaker;
+    if (!face) return;
+    const centre = middleOf(face.points);
+    const near = (at: number, size: number) => Math.abs(at / size - 0.5) < 0.35;
+    const { width, height, left, top, w, h } = view;
+    if (near(left + w * centre.x, width) && near(top + h * centre.y, height)) return;
+    tile.centre = centre;
+    this.place(tile);
   }
 
   private drawOutline(tile: Tile): void {
