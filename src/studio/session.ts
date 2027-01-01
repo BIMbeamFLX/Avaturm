@@ -282,8 +282,8 @@ export class Session {
     this.abort = new AbortController();
     try {
       const job = {
-        speakers: heard.map(({ file, voice, offset }) => ({
-          file,
+        speakers: heard.map(({ recording, voice, offset }) => ({
+          file: recording,
           voice,
           offset: Math.round(offset * SAMPLE_RATE),
         })),
@@ -337,7 +337,7 @@ export class Session {
         this.player ??= Player.create();
         const player = await this.player;
         player.onstatus = (status) => this.follow(status);
-        const files = this.speakers.map((s) => s.file);
+        const files = this.speakers.map((s) => s.recording);
         player.ongone = (index) => this.onmessage(unreadable(files[index]!));
         await player.open(files);
         // Somebody may have jumped or pressed Play before the player was ready.

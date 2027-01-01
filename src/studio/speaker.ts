@@ -6,6 +6,7 @@ import { FaceTracking } from '../track/face-tracking';
 import type { FaceView } from '../track/live';
 import { PictureFeed } from '../video/picture-feed';
 import { NATURAL, type VoiceSettings } from '../voice/settings';
+import { withIndex } from './webm-index';
 
 /** No tile is wider than this, so larger pictures would only cost time. */
 const PICTURE_WIDTH = 1280;
@@ -73,6 +74,8 @@ export class Speaker {
     readonly id: number,
     readonly colour: number,
     readonly file: File,
+    /** The same with an index. Everything is read from here. */
+    readonly recording: File,
     public name: string,
     { duration, hasSound, width, height }: Media,
   ) {
@@ -89,10 +92,10 @@ export class Speaker {
       context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
       this.shownAt = t;
     };
-    this.feed = new PictureFeed(file, this.canvas, show);
+    this.feed = new PictureFeed(recording, this.canvas, show);
     this.peaks = new Uint8Array(Math.ceil(duration * PEAKS_PER_SECOND));
 
-    this.tracking = new FaceTracking(file, duration);
+    this.tracking = new FaceTracking(recording, duration);
     this.tracking.onpicture = show;
     this.tracking.onchange = () => {
       if (this.followsTracker && this.tracking.step !== 'running') this.seek(this.offset);
@@ -101,7 +104,8 @@ export class Speaker {
   }
 
   static async open(file: File, name: string, id: number, colour: number): Promise<Speaker> {
-    const speaker = new Speaker(id, colour, file, name, await openMedia(file));
+    const recording = await withIndex(file);
+    const speaker = new Speaker(id, colour, file, recording, name, await openMedia(recording));
     speaker.feed.open(0);
     speaker.readWaveform();
     return speaker;
@@ -155,6 +159,6 @@ export class Speaker {
         this.onsound();
       }
     };
-    worker.postMessage(this.file);
+    worker.postMessage(this.recording);
   }
 }

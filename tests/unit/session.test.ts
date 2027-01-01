@@ -29,6 +29,7 @@ const { Session } = await import('../../src/studio/session');
 const speaker = (file: File) =>
   ({
     file,
+    recording: file,
     name: file.name,
     offset: 0,
     duration: 10,
