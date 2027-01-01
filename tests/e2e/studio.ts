@@ -74,6 +74,16 @@ export async function savedFiles(page: Page): Promise<string[]> {
   });
 }
 
+/** What is in a file at that place. */
+export async function savedFile(page: Page, name: string): Promise<Buffer> {
+  const content = await page.evaluate(async (name) => {
+    const root = await navigator.storage.getDirectory();
+    const file = await (await root.getFileHandle(name)).getFile();
+    return new Uint8Array(await file.arrayBuffer());
+  }, name);
+  return Buffer.from(content);
+}
+
 export interface Wav {
   rate: number;
   /** One array per channel, 24-bit integers. */

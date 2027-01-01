@@ -6,6 +6,7 @@ import {
   parseWav,
   playhead,
   readWav,
+  savedFile,
   savedFiles,
   withoutSaveDialog,
   withSaveDialog,
@@ -147,21 +148,8 @@ test('writes to the place the user has chosen', async ({ page, context, browserN
   await withSaveDialog(page);
   await openStudio(page, [await makeRecording(context, 'anna.mkv', 140)]);
   await page.locator('#export').click();
-  const read = () =>
-    page.evaluate(async () => {
-      const root = await navigator.storage.getDirectory();
-      const file = await (
-        await root.getFileHandle('Untitled episode.wav', { create: true })
-      ).getFile();
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let text = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      return btoa(text);
-    });
-  await expect.poll(async () => (await read()).length, { timeout: 15_000 }).toBeGreaterThan(1000);
-  const [left] = parseWav(Buffer.from(await read(), 'base64')).channels;
+  await expect(page.locator('#messages')).toHaveText('The audio is saved.');
+  const [left] = parseWav(await savedFile(page, 'Untitled episode.wav')).channels;
   expect(largestError(left!, (n) => STEP * humAt(n, 140, SOUND))).toBe(0);
 });
 

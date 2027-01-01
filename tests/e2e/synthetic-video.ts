@@ -123,7 +123,7 @@ export async function makeRecording(
 ): Promise<Recording> {
   const container = name.endsWith('.mkv') ? 'mkv' : 'webm';
   const page = await openFixture(context);
-  const base64 = await page.evaluate(
+  const content = await page.evaluate(
     async ({ clip, container, hertz, sound, hum, face, transparent }) => {
       const url = '/__fixture/mediabunny.js';
       const mb = (await import(url)) as typeof import('mediabunny');
@@ -191,12 +191,7 @@ export async function makeRecording(
         await source.add(t, 1 / clip.fps);
       }
       await output.finalize();
-      const bytes = new Uint8Array(output.target.buffer!);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      return btoa(binary);
+      return new Uint8Array(output.target.buffer!);
     },
     {
       clip: CLIP,
@@ -210,5 +205,5 @@ export async function makeRecording(
   );
   await page.close();
   const mimeType = container === 'mkv' ? 'video/x-matroska' : 'video/webm';
-  return { name, mimeType, buffer: Buffer.from(base64, 'base64') };
+  return { name, mimeType, buffer: Buffer.from(content) };
 }

@@ -6,6 +6,7 @@ import { readVideo, type VideoFile } from './read-video';
 import {
   exportVideo,
   openStudio,
+  savedFile,
   savedFiles,
   waitUntilTracked,
   withoutSaveDialog,
@@ -24,7 +25,12 @@ const inTile = (tile: Box, x: number, y: number, width: number, height: number):
 });
 const mouthOf = (tile: Box) => inTile(tile, 0.5, 0.6, 60, 50);
 const hairOf = (tile: Box) => inTile(tile, 0.5, 0.2, 40, 20);
-const shirtOf = (tile: Box) => inTile(tile, 0.5, 0.87, 100, 20);
+/** In the corner. An avatar that is squeezed does not get there. */
+const shirtOf = (tile: Box) => inTile(tile, 0.96, 0.975, 16, 12);
+const lampOf = (tile: Box) => inTile(tile, 0.13, 0.42, 40, 40);
+const nameOf = ({ x, y, height }: Box) => ({ x: x + 24, y: y + height - 92, width: 80, height: 58 });
+/** The plate behind `Anna` gets there, the one behind `Ben` does not. */
+const plateOf = ({ x, y, height }: Box) => ({ x: x + 127, y: y + height - 82, width: 10, height: 38 });
 
 /** The first picture with an open mouth, and the first one behind it where it is shut again. */
 function opening({ looks }: VideoFile, place: number, start: number): number[] {
@@ -57,12 +63,15 @@ function compare({ sound }: VideoFile, expected: (n: number) => number) {
 }
 
 const messages = (page: Page) => page.locator('#messages');
+/** How many the page holds, for work that goes on out of sight. */
+const locks = (page: Page) =>
+  page.evaluate(async () => (await navigator.locks.query()).held!.length);
 
 declare global {
   interface Window {
     /** What the page has asked for to keep the screen on, and what it plays. */
     screens?: WakeLockSentinel[];
-    sounds?: AudioContext[];
+    sounds?: ConstantSourceNode[];
   }
 }
 
@@ -140,14 +149,16 @@ test('shows everybody as an avatar, in sync with the sound of the episode', asyn
   expect(download.suggestedFilename()).toBe('Tower talk 12.webm');
   const file = await readFile((await download.path())!);
   const both = tiles(2);
-  const places = [mouthOf, hairOf, shirtOf].flatMap((place) => both.map(place));
-  const video = await readVideo(context, file, places);
+  const places = [mouthOf, hairOf, shirtOf, lampOf, nameOf, plateOf];
+  const boxes = places.flatMap((place) => both.map(place));
+  const video = await readVideo(context, file, boxes);
   expect(video).toMatchObject({ format: 'WebM', codecs: ['vp9', 'opus'], size: [1920, 1080] });
-  // A player can jump: there is a list of places, and a picture to start with every 2 seconds.
-  expect(file.includes(Buffer.from('1c53bb6b', 'hex'))).toBe(true);
-  expect(video.keys).toEqual([0, 2, 4]);
-
+  // A player can jump: the head of the file is complete, and every 2 s there is a picture to start with.
   const length = CLIP_SECONDS + 1.5;
+  expect(video.length).toBeCloseTo(length, 1);
+  expect(video.keys).toEqual([0, 2, 4]);
+  expect(file.length / length).toBeLessThan(600_000);
+
   expect(video.times).toHaveLength(Math.ceil(length * 30));
   for (const [n, t] of video.times.entries()) expect(Math.abs(t - n / 30)).toBeLessThan(0.001);
   expect(video.sound.length / RATE).toBeGreaterThanOrEqual(length);
@@ -156,8 +167,15 @@ test('shows everybody as an avatar, in sync with the sound of the episode', asyn
   // The mouth is open from 1 s to 2 s of each recording. Ben's has started 45 pictures later.
   expect(opening(video, 0, 0)).toEqual([30, 60]);
   expect(opening(video, 1, 45)).toEqual([75, 105]);
-  const isBlue = video.looks[10]!.slice(2).map(([red, , blue]) => blue! > red!);
+  const isBlue = video.looks[10]!.slice(2, 6).map(([red, , blue]) => blue! > red!);
   expect(isBlue, 'hair of Anna and Ben, shirt of Anna and Ben').toEqual([false, true, true, false]);
+  // A tile is at 88, a shirt above 500. Lamps and letters are in between.
+  const light = video.looks[10]!.slice(6).map((look) => look.reduce((sum, v) => sum + v, 0));
+  const shades = light.map((sum) => (sum < 110 ? 'dark' : sum < 250 ? 'dim' : 'bright'));
+  expect(shades, 'lamps, names, where the name of Anna ends').toEqual([
+    ...['dim', 'dim', 'dim', 'dim'],
+    ...['dark', 'bright'],
+  ]);
 
   const hum = (n: number, hertz: number) => humAt(n, hertz, SOUND);
   const sum = compare(video, (n) => hum(n, 140) + hum(n - 1.5 * RATE, 210));
@@ -166,13 +184,17 @@ test('shows everybody as an avatar, in sync with the sound of the episode', asyn
 
   // Whoever is muted is still seen.
   await page.getByRole('button', { name: 'Mute Ben' }).click();
-  const second = await exportVideo(page);
+  const [second] = await Promise.all([
+    exportVideo(page),
+    expect(page.locator('#export-video')).toHaveText(/Cancel, [1-9]\d? %/),
+  ]);
   await expect(messages(page)).toContainText(
     'Ben cannot be heard right now. The video shows them without a voice.',
   );
   const quiet = await readVideo(context, await readFile((await second.path())!), both.map(mouthOf));
   expect(compare(quiet, (n) => hum(n, 140)).like).toBeGreaterThan(0.99);
   expect(quiet.looks).toHaveLength(video.looks.length);
+  await expect.poll(() => locks(page)).toBe(0);
   expect(problems).toEqual([]);
 });
 
@@ -183,32 +205,20 @@ test('goes to the place that was chosen, as the kind that its name says', async 
 }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium has the dialog.');
   await withSaveDialog(page);
-  await openStudio(page, [await makeRecording(context, 'anna.webm')]);
+  await openStudio(page, [await makeRecording(context, 'anna.mkv', 140)]);
   await waitUntilTracked(page);
   const saved = async (name: string) => {
     await page.locator('#title').fill(name);
     await page.locator('#export-video').click();
     await expect(messages(page)).toHaveText('The video is saved.', { timeout: 60_000 });
     await messages(page).getByRole('button').click();
-    const handle = await page.evaluateHandle(async () => {
-      const root = await navigator.storage.getDirectory();
-      return (await root.getFileHandle(window.offered!.name)).getFile();
-    });
-    const text = await handle.evaluate(async (file) => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      return btoa(binary);
-    });
-    return readVideo(context, Buffer.from(text, 'base64'));
+    const chosen = await page.evaluate(() => window.offered!.name);
+    return readVideo(context, await savedFile(page, chosen));
   };
   const webm = await saved('Tower');
   expect(webm).toMatchObject({ format: 'WebM', codecs: ['vp9', 'opus'] });
   const { name, kinds } = await page.evaluate(() => window.offered!);
   expect(name).toBe('Tower.webm');
-  expect(kinds[0]).toBe('.webm');
 
   const fails = async (name: string, reason: string) => {
     await page.locator('#title').fill(name);
@@ -239,14 +249,20 @@ test('goes to the place that was chosen, as the kind that its name says', async 
   });
   await fails('Broken', 'The encoder broke.');
 
-  // Without the license for AAC, as on Linux, there is only one kind.
-  test.skip(kinds.length === 1, 'This Chromium cannot make MP4.');
-  expect(kinds).toEqual(['.webm', '.mp4']);
+  await page.evaluate(() => (window.ending = '.video'));
+  expect(await saved('Tower')).toMatchObject({ format: 'WebM' });
+
+  // Chromium has no AAC on Linux.
+  const hasMp4 = process.platform !== 'linux';
+  expect(kinds).toEqual(hasMp4 ? ['.webm', '.mp4'] : ['.webm']);
+  test.skip(!hasMp4, 'This browser cannot make MP4.');
   await page.evaluate(() => (window.ending = '.MP4'));
   const mp4 = await saved('Tower');
   expect(mp4).toMatchObject({ format: 'MP4', codecs: ['avc', 'aac'], size: [1920, 1080] });
   expect(mp4.times).toHaveLength(webm.times.length);
-  expect(await savedFiles(page)).toEqual(['Tower.webm', 'Tower.MP4']);
+  const sound = compare(mp4, (n) => humAt(n, 140, SOUND));
+  expect(sound.like).toBeGreaterThan(0.99);
+  expect(Math.abs(sound.late)).toBeLessThan(0.002);
 });
 
 test('can be cancelled, and keeps the computer awake until then', async ({
@@ -265,11 +281,10 @@ test('can be cancelled, and keeps the computer awake until then', async ({
       return lock;
     };
     window.sounds = [];
-    window.AudioContext = class extends AudioContext {
-      constructor(options?: AudioContextOptions) {
-        super(options);
-        window.sounds!.push(this);
-      }
+    const { start } = AudioScheduledSourceNode.prototype;
+    AudioScheduledSourceNode.prototype.start = function () {
+      window.sounds!.push(this as ConstantSourceNode);
+      start.call(this);
     };
   });
   const anna = await makeRecording(context, 'anna.webm');
@@ -284,13 +299,26 @@ test('can be cancelled, and keeps the computer awake until then', async ({
   await expect(button).toHaveText(/Cancel, \d+ %/);
   await expect(page.locator('#export')).toBeDisabled();
   if (browserName === 'chromium') expect(await savedFiles(page)).toEqual(['Untitled episode.webm']);
-  const isAwake = () =>
-    page.evaluate(async () => {
-      const { held } = await navigator.locks.query();
-      const { screens, sounds } = window;
-      return [held!.length, screens!.map((lock) => lock.released), sounds!.at(-1)!.state];
+  const screens = () => page.evaluate(() => window.screens!.filter((s) => !s.released).length);
+  const sounds = () =>
+    page.evaluate(() => {
+      const isHeard = ({ context, offset }: ConstantSourceNode) =>
+        context.state === 'running' && offset.value > 0;
+      return window.sounds!.filter(isHeard).length;
     });
-  await expect.poll(isAwake).toEqual([1, [false], 'running']);
+  const awake = async () => [await locks(page), await screens(), await sounds()];
+  await expect.poll(awake).toEqual([1, 1, 1]);
+  // Out of sight, the browser takes the lock for the screen back.
+  await page.evaluate(async () => {
+    await window.screens![0]!.release();
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(awake).toEqual([1, 1, 1]);
+  // Nobody closes the page by mistake.
+  const question = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  expect((await question).type()).toBe('beforeunload');
+  await (await question).dismiss();
   // It can be cancelled whatever happens at the table meanwhile.
   await page.locator('#files').setInputFiles({ ...anna, name: 'ben.webm' });
   await expect(page.locator('#heads li')).toHaveCount(2);
@@ -299,12 +327,10 @@ test('can be cancelled, and keeps the computer awake until then', async ({
   await expect(page.locator('.welcome')).toBeVisible();
   await button.click();
   await expect(button).toBeHidden();
-  await expect.poll(isAwake).toEqual([0, [true], 'closed']);
+  await expect.poll(awake).toEqual([0, 0, 0]);
   await expect(messages(page)).toBeEmpty();
   // The place that was chosen is as empty as before.
-  if (browserName === 'chromium') {
-    await expect.poll(() => savedFiles(page), { timeout: 15_000 }).toEqual([]);
-  }
+  if (browserName === 'chromium') await expect.poll(() => savedFiles(page)).toEqual([]);
 });
 
 test('makes no MP4 where the browser cannot, whatever the name says', async ({

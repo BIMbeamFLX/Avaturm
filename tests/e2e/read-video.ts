@@ -7,6 +7,8 @@ export interface VideoFile {
   format: string;
   codecs: string[];
   size: number[];
+  /** Seconds, as the head of the file says. */
+  length: number | null;
   /** Seconds at which the pictures start, and those from which a player can go on. */
   times: number[];
   keys: number[];
@@ -64,22 +66,17 @@ export async function readVideo(
     for (const { at, data } of parts) {
       for (let i = Math.max(0, -at); i < data.length; i++) sound[at + i] = data[i]!;
     }
-    const bytes = new Uint8Array(sound.buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
     return {
       format: (await input.getFormat()).name,
       codecs: [(await video.getCodec())!, (await audio.getCodec())!],
       size: [width, height],
+      length: await input.getDurationFromMetadata(),
       times,
       keys,
       looks,
-      sound: btoa(binary),
+      sound,
     };
   }, boxes);
   await page.close();
-  const bytes = Uint8Array.from(Buffer.from(found.sound, 'base64'));
-  return { ...found, sound: new Float32Array(bytes.buffer) };
+  return found;
 }

@@ -162,16 +162,17 @@ otherwise.
 
 | Check | Requirements |
 |---|---|
-| `tests/unit/session.test.ts`: who is seen and heard, what counts as saved, the messages, one export at a time, the question before the page is closed | V4 to V6, V25 |
+| `tests/unit/session.test.ts`: who is seen and heard, what counts as saved, the messages, one export at a time | V4 to V6 |
 | `tests/unit/still.test.ts`: the tiles for one to four speakers | V13 |
 | `tests/unit/live.test.ts`: a track gives the same faces without the outlines | V19 |
-| *shows everybody as an avatar, in sync…*: two drawn faces hum at different pitch, the second one late, and a third is taken off the table. The file is decoded again: every picture and its time, the picture at which each mouth opens and shuts, avatar and colour of each, the sound. Once more with the second one muted | V1, V2, V4, V6, V9 to V17, V22 |
-| *goes to the place that was chosen…*, Chromium: the kinds in the dialog, WebM and MP4 by the ending, a place that is taken, an encoder that fails at the very end | V2, V7, V8, V22 to V24 |
-| *can be cancelled…*: also after a recording was added and everybody was taken off the table. The locks and the constant | V3, V18, V23 |
+| *shows everybody as an avatar, in sync…*: two drawn faces hum at different pitch, the second one late, and a third is taken off the table. Started with a double click. The file is decoded again: every picture and its time, the picture at which each mouth opens and shuts, avatar, colour, lamp and name of each, the sound, the length in the head of the file and its size. Once more with the second one muted | V1 to V4, V6, V9, V11 to V16, V18, V22 |
+| *goes to the place that was chosen…*, Chromium: the kinds in the dialog, WebM and MP4 by the ending, the sound of the MP4, a place that is taken, an encoder that fails at the very end | V2, V7, V8, V16, V22 to V24 |
+| *can be cancelled…*: also after a recording was added and everybody was taken off the table. The locks, also after a while out of sight, the constant, and the question before the page is closed | V3, V18, V23, V25 |
 | *makes no MP4…*, Chromium, and *says so when the browser cannot make videos* | V7, V8 |
 | *says what went wrong, and works again*: avatar gone, graphics driver lost, disk full, then a whole video. Its copy is gone with the next visit | V21, V22, V26, V28 |
 | `tests/e2e/avatar.spec.ts`: light, frame and edges, in the page | V14 |
 | `tests/e2e/offline.spec.ts` | V27 |
+| Read in the code, no test: `latencyMode`, smooth edges in the video, what the worker does | V10, V14, V17 |
 | The measurement above | V9, V20 |
 | VLC and the media player of Windows: both kinds | the goal |
 | **Open:** a person watches an export of a real episode | the goal |
