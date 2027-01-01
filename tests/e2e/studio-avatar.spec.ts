@@ -216,6 +216,8 @@ test('a speaker gets an avatar from a file, or hears why it does not fit', async
   const good = await readFile('public/models/test-avatar.glb');
   const seats = page.locator('#seats .seat');
   const problem = page.locator('#glb-problem');
+  const list = page.getByRole('combobox', { name: 'Avatar' });
+  const file = page.locator('#figure input');
 
   const broken = editGlb(good, (gltf) => {
     for (const { extras } of gltf.meshes!) {
@@ -223,11 +225,12 @@ test('a speaker gets an avatar from a file, or hears why it does not fit', async
       if (names.includes('jawOpen')) names[names.indexOf('jawOpen')] = 'JawOpen';
     }
   });
-  await page.locator('#glb').setInputFiles(glb(broken));
+  await file.setInputFiles(glb(broken));
   await expect(problem).toContainText(
-    'robot.glb cannot be used. The shape jawOpen (the file has JawOpen) is missing.',
+    'robot cannot be used. The shape jawOpen (the file has JawOpen) is missing.',
   );
-  await expect(page.locator('#glb-name')).toHaveText('Test avatar');
+  await expect(list).toHaveValue('Test avatar');
+  await expect(list.locator('option', { hasText: 'robot' })).toHaveCount(0);
   await expect(seats.first()).toHaveAttribute('data-shows', 'video');
   await problem.getByRole('button', { name: 'Dismiss' }).click();
   await expect(problem).toBeHidden();
@@ -237,8 +240,8 @@ test('a speaker gets an avatar from a file, or hears why it does not fit', async
     const [skin] = (gltf as { materials: { pbrMetallicRoughness: object }[] }).materials;
     Object.assign(skin!.pbrMetallicRoughness, { baseColorFactor: [0.05, 0.6, 0.05, 1] });
   });
-  await page.locator('#glb').setInputFiles(glb(green));
-  await expect(page.locator('#glb-name')).toHaveText('robot.glb');
+  await file.setInputFiles(glb(green));
+  await expect(list).toHaveValue('robot');
   for (const i of [0, 1]) await expect(seats.nth(i)).toHaveAttribute('data-shows', 'avatar');
 
   /** Whether the cheek of an avatar is green. */
@@ -261,9 +264,26 @@ test('a speaker gets an avatar from a file, or hears why it does not fit', async
   await expect(seats).toHaveCount(3);
   await expect(seats.nth(2)).toHaveAttribute('data-shows', 'avatar');
 
-  await page.getByRole('button', { name: 'Use test avatar' }).click();
-  await expect(page.locator('#glb-name')).toHaveText('Test avatar');
+  // A file that is open is there for everybody. With the mouse, the keys go on to work the desk.
+  await page.keyboard.press('2');
+  await expect(list).toHaveValue('Test avatar');
+  await list.dispatchEvent('pointerdown');
+  await list.focus();
+  await list.selectOption('robot');
+  await expect(list).not.toBeFocused();
+  await expect.poll(() => isGreen(1)).toBe(true);
+
+  await page.keyboard.press('1');
+  await expect(list).toHaveValue('robot');
+  await list.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(list).toHaveValue('Test avatar');
   await expect.poll(() => isGreen(0)).toBe(false);
+  expect(await isGreen(1)).toBe(true);
+  // In a list, letters look for a name.
+  await expect(list).toBeFocused();
+  await page.keyboard.press('a');
+  await expect(seats.first()).toHaveAttribute('data-shows', 'avatar');
 
   // Nobody would clean up behind a speaker who is gone.
   const canvas = (await page.locator('.puppet').first().elementHandle())!;

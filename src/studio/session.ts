@@ -1,7 +1,7 @@
 import { SAMPLE_RATE } from '../audio/format';
 import type { Status } from '../audio/messages';
 import { Player } from '../audio/player';
-import { testAvatar } from '../avatar/test-avatar';
+import { keep, type Look, sourceOf } from '../avatar/looks';
 import { NATURAL, type VoiceSettings } from '../voice/settings';
 import { type Conversation, listen } from './conversation';
 import { namesOf } from './names';
@@ -188,19 +188,20 @@ export class Session {
     this.onchange();
   }
 
-  /** Give a speaker the avatar in a GLB file, or null for the test avatar. */
-  async dress(speaker: Speaker, file: File | null): Promise<void> {
+  /** Give a speaker another avatar. */
+  async dress(speaker: Speaker, look: Look): Promise<void> {
     const { puppet } = speaker;
     const { avatars } = this;
     try {
-      await puppet.load(file);
+      await puppet.load(look);
+      keep(look);
       puppet.problem = '';
       // Whoever has gone back to the videos in the meantime wants to see them.
       const isWanted = this.speakers.includes(speaker) && this.avatars === avatars;
       if (isWanted) return this.showAvatars(true);
     } catch (e) {
-      const name = file?.name ?? 'The test avatar';
-      puppet.problem = `${name} cannot be used. ${e instanceof Error ? e.message : String(e)}`;
+      const reason = e instanceof Error ? e.message : String(e);
+      puppet.problem = `${look.name} cannot be used. ${reason}`;
     }
     this.onchange();
   }
@@ -330,7 +331,7 @@ export class Session {
       if (what === 'video') {
         episode.cast = this.speakers.map(({ name, puppet, tracking, offset }) => ({
           name,
-          avatar: puppet.file ?? testAvatar(),
+          avatar: sourceOf(puppet.look.source),
           colour: puppet.colour,
           track: tracking.track.moves,
           offset,

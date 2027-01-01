@@ -1,12 +1,13 @@
 import type { Avatar } from '../avatar/avatar';
+import { type Look, TEST_LOOK } from '../avatar/looks';
 import { cleanFace } from '../track/clean';
 import type { LiveTrack } from '../track/live';
 
 /** The avatar of a speaker: a figure on a canvas that does what the track says. */
 export class Puppet {
   readonly canvas = document.createElement('canvas');
-  /** The GLB file it is made from. Null: the test avatar. */
-  file: File | null = null;
+  /** What it looks like. */
+  look = TEST_LOOK;
   /** Why the last file was refused, for whoever built it. */
   problem = '';
   /** There is a figure to show. */
@@ -33,13 +34,13 @@ export class Puppet {
   /** Get the test avatar, unless there is a figure already. */
   open(): Promise<void> {
     return this.next(async () => {
-      if (!this.ready) await this.make(null);
+      if (!this.ready) await this.make(this.look);
     });
   }
 
-  /** Change to another figure, or back to the test avatar. If that fails, the old one stays. */
-  load(file: File | null): Promise<void> {
-    return this.next(() => this.make(file));
+  /** Change to another figure. If that fails, the old one stays. */
+  load(look: Look): Promise<void> {
+    return this.next(() => this.make(look));
   }
 
   /** Call once per animation frame while it is seen, with a moment of the recording. */
@@ -67,14 +68,14 @@ export class Puppet {
     return done;
   }
 
-  private async make(file: File | null): Promise<void> {
+  private async make(look: Look): Promise<void> {
     // three.js is large, and not everybody looks at avatars.
     const { Avatar } = await import('../avatar/avatar');
     if (this.closed) return;
     this.avatar ??= new Avatar(this.canvas);
     this.avatar.colour = this.tint;
-    await this.avatar.load(file ?? undefined);
-    this.file = file;
+    await this.avatar.load(look.source);
+    this.look = look;
     this.ready = true;
   }
 }

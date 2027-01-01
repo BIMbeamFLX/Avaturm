@@ -1,9 +1,11 @@
 import type { Avatar } from '../avatar/avatar';
+import { keep, type Look, looks, TEST_LOOK } from '../avatar/looks';
 import { cameraProblem, listCameras, openCamera } from '../live/camera';
 import { type LiveFace, LiveTracker } from '../live/live-tracker';
 import type { TrackFrame } from '../track/format';
 import { forAvatar, type Neutral, neutralOf } from '../track/neutral';
 import { takeTurns } from '../track/turns';
+import { AvatarPicker } from './avatar-picker';
 import { byId, find, setText } from './dom';
 import { approach } from './numbers';
 import { Portrait } from './portrait';
@@ -34,6 +36,7 @@ export class Live {
   private readonly video = find<HTMLVideoElement>(this.root, 'video');
   private readonly note = byId('live-note');
   private readonly avatarNote = byId('avatar-note');
+  private readonly picker = new AvatarPicker(byId('avatar'));
   private readonly devices = byId<HTMLSelectElement>('device');
   private readonly lines = byId<HTMLInputElement>('live-lines');
   private readonly neutralButton = byId<HTMLButtonElement>('neutral');
@@ -44,6 +47,7 @@ export class Live {
   private air = -1;
 
   private avatar: Avatar | null = null;
+  private look = looks[0]!;
   private loading: Promise<void> | null = null;
   private stream: MediaStream | null = null;
   private tracker: LiveTracker | null = null;
@@ -77,6 +81,7 @@ export class Live {
     this.video.addEventListener('resize', () => this.portrait.place(MIDDLE, 'none'));
     this.devices.addEventListener('change', () => void this.open(this.devices.value));
     navigator.mediaDevices?.addEventListener('devicechange', () => void this.nameCameras());
+    this.picker.onpick = (look) => this.dress(look);
     byId('stop').addEventListener('click', () => this.close());
     this.neutralButton.addEventListener('click', () => {
       // From the last picture on. The next one may be a bit older than the click.
@@ -99,8 +104,11 @@ export class Live {
     this.loading ??= this.loadAvatar();
     this.loading.catch((e: Error) => {
       this.loading = null;
+      // A damaged one of your own would be in the way every time.
+      this.look = TEST_LOOK;
       fail(`The avatar cannot be shown. ${e.message}`);
     });
+    this.picker.show(this.look);
     this.endTurns = takeTurns();
     this.tracker = new LiveTracker(this.video);
     this.tracker.onface = (face) => this.take(face);
@@ -179,6 +187,7 @@ export class Live {
     setText(this.note, states.find(([is]) => is)?.[1] ?? 'No face right now');
     this.note.hidden = this.recent.some(({ w }) => w);
     this.avatarNote.hidden = !!this.avatar;
+    this.picker.disabled = !this.avatar;
   }
 
   private switchOff(): void {
@@ -212,12 +221,27 @@ export class Live {
     const { Avatar } = await import('../avatar/avatar');
     const avatar = new Avatar(find<HTMLCanvasElement>(byId('avatar'), 'canvas'));
     try {
-      await avatar.load();
+      await avatar.load(this.look.source);
     } catch (e) {
       avatar.close();
       throw e;
     }
     this.avatar = avatar;
+  }
+
+  /** Change to another avatar. If that fails, the old one stays. */
+  private dress(look: Look): void {
+    // One after the other, so the last one wins and not the smallest file.
+    this.loading = this.loading!.then(async () => {
+      try {
+        await this.avatar!.load(look.source);
+        keep(look);
+        this.look = look;
+      } catch (e) {
+        this.onmessage(`${look.name} cannot be used. ${(e as Error).message}`);
+      }
+      this.picker.show(this.look);
+    });
   }
 
   private async nameCameras(): Promise<void> {

@@ -76,11 +76,10 @@
           <button type="button" class="original" id="original" aria-pressed="false"><svg aria-hidden="true"><use href="#i-ear" /></svg><span>Hold to hear the original</span></button>
         </section>
         <section class="part face" id="face" role="tabpanel" aria-labelledby="tab-face">
-          <div class="figure">
-            <p><span>Avatar</span><b id="glb-name"></b></p>
-            <button type="button" id="load-glb" title="A head with the bone Head and 51 shapes, as docs/avatar-contract.md describes it">Load GLB</button>
-            <button type="button" id="drop-glb">Use test avatar</button>
-            <input type="file" id="glb" accept=".glb,model/gltf-binary" hidden />
+          <div class="figure" id="figure">
+            <label><span>Avatar</span><select></select></label>
+            <button type="button" title="A head with the bone Head and 51 shapes, as docs/avatar-contract.md describes it">Load GLB</button>
+            <input type="file" accept=".glb,model/gltf-binary" hidden />
           </div>
           <div class="problem" id="glb-problem" role="status" hidden><p></p><button type="button">Dismiss</button></div>
           <div class="angles">
@@ -145,9 +144,14 @@
             <div class="glass" aria-hidden="true"><div class="frame"><video muted playsinline tabindex="-1"></video><canvas class="outline"></canvas></div></div>
             <div class="names"><span class="plate">Webcam</span><span class="note" id="live-note" role="status"></span></div>
           </div>
-          <div class="seat" id="avatar">
+          <div class="seat" id="avatar" data-shows="avatar">
             <div class="glass" aria-hidden="true"><canvas></canvas></div>
-            <div class="names"><span class="plate">Avatar</span><span class="note" id="avatar-note" role="status">Loading the avatar</span></div>
+            <div class="names">
+              <select class="plate" aria-label="Avatar"></select>
+              <button type="button" class="note" title="A head with the bone Head and 51 shapes, as docs/avatar-contract.md describes it">Load GLB</button>
+              <input type="file" accept=".glb,model/gltf-binary" hidden />
+              <span class="note" id="avatar-note" role="status">Loading the avatar</span>
+            </div>
           </div>
         </div>
         <p class="sign" id="live-sign" role="status">Off air</p>

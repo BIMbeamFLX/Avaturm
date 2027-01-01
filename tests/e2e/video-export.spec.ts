@@ -137,9 +137,9 @@ test('shows everybody as an avatar, in sync with the sound of the episode', asyn
   await page.locator('#tab-face').click();
   const robot = Buffer.from(paintBlue(await readFile('public/models/test-avatar.glb'), 'Hair'));
   await page
-    .locator('#glb')
+    .locator('#figure input')
     .setInputFiles({ name: 'robot.glb', mimeType: 'model/gltf-binary', buffer: robot });
-  await expect(page.locator('#glb-name')).toHaveText('robot.glb');
+  await expect(page.locator('#figure select')).toHaveValue('robot');
   // What the stage shows does not matter.
   await page.locator('#views').getByRole('button', { name: 'Video', exact: true }).click();
   await page.locator('#title').fill('Tower: talk 12');

@@ -85,8 +85,7 @@ press.
   the name at the bottom left, in letters of 31 pixels. A name that is too long ends in `…`. Wall, sign,
   level and notes of the stage are not in the picture.
 - **V14** Every avatar must have light, frame and smooth edges as on the stage, from the same code. It
-  is loaded for the export from the file chosen under `Face`, or it is the test avatar, whatever the
-  stage shows.
+  is the one chosen under `Face`, loaded again for the export, whatever the stage shows.
 
 ## Timing
 

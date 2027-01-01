@@ -1,7 +1,7 @@
 # Avatar contract
 
-What a 3D figure needs so that the app can move it. Load it with **Load GLB** under **Face**. The app
-checks every file and names everything that is missing at once.
+What a 3D figure needs so that the app can move it. The app checks every file and names everything
+that is missing at once.
 
 [`public/models/test-avatar.glb`](../public/models/test-avatar.glb) fulfils the contract. Import it
 into Blender to see how it is made. [A script](../scripts/test-avatar.ts) calculates it.
@@ -19,6 +19,15 @@ into Blender to see how it is made. [A script](../scripts/test-avatar.ts) calcul
 
 Names count exactly, with capital and small letters. Where the figure stands in the file does not
 matter, the app looks for the bone.
+
+## Where the app finds it
+
+- **Load GLB** opens a file, under **Face** for a speaker or on the avatar when you are live. It is in
+  both lists until the page is closed.
+- Files in the folder `avatars/`, which you make beside `src/`, belong to the app: `avatars/Robot.glb`
+  is always in the lists, as `Robot`. Live starts with the first one.
+- Git leaves that folder out, so nobody gets your figures with the code. `npm run build` puts them into
+  the app: whoever can open it can copy them.
 
 ## The bone `Head`
 

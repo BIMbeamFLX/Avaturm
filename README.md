@@ -80,8 +80,8 @@ open. Allow the webcam when the browser asks. It is on as long as the red sign i
 **On air**, also while the page is hidden. **Stop the webcam** switches it off. Nothing from it is
 recorded or kept, and the microphone is not used. Recordings in the studio stay as they are.
 
-Live shows the test avatar, not one of your own, and only on the page: other programs cannot use it
-as a webcam.
+The plate on the avatar is a list: choose another one there, also [one of your own](#your-own-avatar).
+Live runs only on this page. Other programs cannot use it as a webcam.
 
 If the avatar looks down or lifts its brows while you do not, press **Set neutral face** and look
 straight ahead until the countdown on the button is over. The avatar then shows how you differ from
@@ -126,10 +126,16 @@ are for other programs. Avaturm cannot open them again yet, so keep the videos.
 
 ## Your own avatar
 
-Select a speaker and press **Load GLB** under **Face**. In a large window, the button is always there
-on the right. The file needs 51 shape keys with the names that ARKit has given them, and one bone
-named `Head`. The [avatar contract](docs/avatar-contract.md) lists them all. If something is missing,
-the app says what.
+**Load GLB** opens one, on the avatar when you are live, and for a selected speaker under **Face**. In
+a large window, the button is always there on the right. The avatar is then in both lists until you
+close the page.
+
+To have it there every time, make a folder `avatars/` beside `src/` and put the file into it:
+`avatars/Robot.glb` is `Robot` in the app, and live starts with the first one. Git leaves this folder
+out. `npm run build` does not, so whoever can open your app can copy your avatars.
+
+The file needs 51 shape keys with the names that ARKit has given them, and one bone named `Head`. The
+[avatar contract](docs/avatar-contract.md) lists them all. If something is missing, the app says what.
 
 ## Limits
 

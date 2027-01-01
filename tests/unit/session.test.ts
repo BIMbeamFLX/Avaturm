@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../src/audio/messages';
 import type { ChannelSettings } from '../../src/audio/mixer';
+import { looks, TEST_LOOK } from '../../src/avatar/looks';
 import type { Speaker } from '../../src/studio/speaker';
 import { NATURAL } from '../../src/voice/settings';
 
@@ -20,12 +21,13 @@ const exportEpisode = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => vi.fn());
 vi.mock('../../src/audio/player', () => ({ Player: { create: async () => player } }));
 vi.mock('../../src/studio/speaker', () => ({ Speaker: { open: openSpeaker } }));
-vi.mock('../../src/avatar/test-avatar', () => ({ testAvatar: () => 'test.glb' }));
 vi.mock('../../src/studio/save', () => ({
   exportEpisode,
   download,
   fileName: (name: string, ending: string) => name + ending,
 }));
+
+vi.stubGlobal('document', { baseURI: 'https://studio.test/app/' });
 
 const { Session } = await import('../../src/studio/session');
 
@@ -48,7 +50,7 @@ const speaker = (file: File) =>
       track: { moves: [file.name] },
     },
     puppet: {
-      file: null,
+      look: TEST_LOOK,
       colour: '#ffb14e',
       problem: '',
       ready: false,
@@ -62,6 +64,7 @@ const speaker = (file: File) =>
   }) as unknown as Speaker;
 const anna = new File([], 'anna.mp4');
 const jonas = new File([], 'jonas.mp4');
+const robot = { name: 'robot', source: new Blob() };
 
 let session: InstanceType<typeof Session>;
 let messages: string[];
@@ -195,16 +198,18 @@ describe('avatars', () => {
   it('shows the one that has been loaded, or tells its speaker what is wrong', async () => {
     await session.add([anna]);
     const [who] = session.speakers as [Speaker];
-    const file = new File([], 'robot.glb');
     vi.mocked(who.puppet.load).mockRejectedValueOnce(new Error('The bone Head is missing.'));
-    await session.dress(who, file);
-    expect(who.puppet.problem).toBe('robot.glb cannot be used. The bone Head is missing.');
+    await session.dress(who, robot);
+    expect(who.puppet.problem).toBe('robot cannot be used. The bone Head is missing.');
     expect(session.avatars).toBe(false);
+    expect(looks).not.toContain(robot);
 
-    await session.dress(who, file);
-    expect(who.puppet.load).toHaveBeenLastCalledWith(file);
+    await session.dress(who, robot);
+    expect(who.puppet.load).toHaveBeenLastCalledWith(robot);
     expect(who.puppet.problem).toBe('');
     expect(session.avatars).toBe(true);
+    // Now the others can have it, too.
+    expect(looks).toContain(robot);
   });
 
   it('leaves the videos alone when somebody decides for them while a file is loaded', async () => {
@@ -213,7 +218,7 @@ describe('avatars', () => {
     const load = async ({ puppet }: Speaker, meanwhile: () => void) => {
       const loaded = Promise.withResolvers<void>();
       vi.mocked(puppet.load).mockReturnValueOnce(loaded.promise);
-      const dressed = session.dress(first, new File([], 'robot.glb'));
+      const dressed = session.dress(first, robot);
       meanwhile();
       loaded.resolve();
       await dressed;
@@ -372,7 +377,7 @@ describe('two speakers', () => {
 
   it('shows everybody in a video, and lets those be heard who can be', async () => {
     const robot = new File([], 'robot.glb');
-    Object.assign(first.puppet, { file: robot, colour: '#8fbdff' });
+    Object.assign(first.puppet, { look: { name: 'robot', source: robot }, colour: '#8fbdff' });
     Object.assign(second, { name: 'Jonas' });
     session.title = 'Tower talk';
     session.setMuted(second, true);
@@ -384,7 +389,13 @@ describe('two speakers', () => {
         length: 11.5 * 48_000,
         cast: [
           { name: 'anna.mp4', avatar: robot, colour: '#8fbdff', track: ['anna.mp4'], offset: 1.5 },
-          { name: 'Jonas', avatar: 'test.glb', colour: '#ffb14e', track: ['jonas.mp4'], offset: 0 },
+          {
+            name: 'Jonas',
+            avatar: 'https://studio.test/app/models/test-avatar.glb',
+            colour: '#ffb14e',
+            track: ['jonas.mp4'],
+            offset: 0,
+          },
         ],
       },
       'Tower talk',

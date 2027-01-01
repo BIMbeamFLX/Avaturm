@@ -3,7 +3,7 @@ import { BLENDSHAPE_NAMES } from '../track/blendshapes';
 import type { TrackedFrame, TrackFrame } from '../track/format';
 import { Figure } from './figure';
 import { Follower } from './follower';
-import { testAvatar } from './test-avatar';
+import { type Look, sourceOf, TEST_LOOK } from './looks';
 
 /** Screens run at up to 240 Hz. More than about 60 pictures per second would be wasted. */
 const SHORTEST_MS = 13;
@@ -37,8 +37,8 @@ export class Avatar {
    * Show another figure: an address of our own, or a GLB file. Throws AvatarError with everything
    * that is missing, and keeps the figure that it had.
    */
-  async load(source: string | Blob = testAvatar()): Promise<void> {
-    const figure = await Figure.load(source);
+  async load(source: Look['source'] = TEST_LOOK.source): Promise<void> {
+    const figure = await Figure.load(sourceOf(source));
     if (this.closed) return figure.close();
     this.figure?.close();
     this.figure = figure;
