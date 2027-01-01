@@ -1,6 +1,6 @@
 import { BLENDSHAPE_NAMES } from './blendshapes';
 import type { TrackedFrame, TrackFrame } from './format';
-import type { Quat } from './pose';
+import { multiply, type Quat } from './pose';
 
 /** A relaxed face that looks straight ahead, as the tracker sees it. */
 export type Neutral = Pick<TrackedFrame, 'w' | 'q'>;
@@ -13,13 +13,6 @@ const MOST_STRETCH = 2;
  */
 const LID = { open: 0.2, shut: 0.5 };
 const LIDS = [BLENDSHAPE_NAMES.indexOf('eyeBlinkLeft'), BLENDSHAPE_NAMES.indexOf('eyeBlinkRight')];
-
-const multiply = ([ax, ay, az, aw]: Quat, [bx, by, bz, bw]: Quat): Quat => [
-  aw * bx + ax * bw + ay * bz - az * by,
-  aw * by - ax * bz + ay * bw + az * bx,
-  aw * bz + ax * by - ay * bx + az * bw,
-  aw * bw - ax * bx - ay * by - az * bz,
-];
 
 /** With fewer faces, a median cannot leave out a blink. */
 const FEWEST = 3;

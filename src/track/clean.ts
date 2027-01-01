@@ -1,6 +1,7 @@
 import { BLENDSHAPE_NAMES } from './blendshapes';
 import type { TrackedFrame } from './format';
 import type { LiveTrack, Seen } from './live';
+import { avatarWeight } from './neutral';
 import { anglesPose } from './pose';
 
 /** Pictures per second of everything that is made from a track. */
@@ -26,22 +27,11 @@ const SPEED_HZ = 1;
 /** Degrees that count as much as a whole weight. */
 const TURN = 40;
 
-/**
- * What the tracker says about an open eye and about a shut one. It never comes near 1: the blinks
- * in the demo videos reach 0.27 to 0.77.
- */
-const LID = { open: 0.2, shut: 0.5 };
-const LIDS = [BLENDSHAPE_NAMES.indexOf('eyeBlinkLeft'), BLENDSHAPE_NAMES.indexOf('eyeBlinkRight')];
-
 const SHAPES = BLENDSHAPE_NAMES.length;
 /** All weights, and then yaw, pitch and roll. */
 const SIZE = SHAPES + 3;
-function valueOf({ weights, angles }: Seen, i: number): number {
-  if (i >= SHAPES) return angles[i - SHAPES]! / TURN;
-  const weight = weights[i]! / 255;
-  if (!LIDS.includes(i)) return weight;
-  return Math.min(1, Math.max(0, (weight - LID.open) / (LID.shut - LID.open)));
-}
+const valueOf = ({ weights, angles }: Seen, i: number) =>
+  i < SHAPES ? avatarWeight(weights[i]! / 255, i) : angles[i - SHAPES]! / TURN;
 
 /** How much of the way to a new value a filter goes in some seconds. */
 const share = (hz: number, seconds: number) => 1 / (1 + 1 / (2 * Math.PI * hz * seconds));
