@@ -134,8 +134,8 @@ export class Session {
         speaker.tracking.onfail = (reason) =>
           this.onmessage(`The face in ${name} was not tracked. ${reason}`);
         speaker.ongone = () => this.onmessage(unreadable(file));
-        speaker.ondamage = (seconds) =>
-          this.onmessage(`${name} is damaged. ${seconds.toFixed(1)} s of its sound are missing.`);
+        speaker.onhole = (seconds) =>
+          this.onmessage(`${name} has gaps. ${seconds.toFixed(1)} s of its sound are missing.`);
         speaker.onsound = () => {
           // Comes many times per second, but finding out who speaks takes a while.
           this.relisten ??= setTimeout(() => {

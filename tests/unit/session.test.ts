@@ -110,15 +110,15 @@ describe('opening files', () => {
     expect(messages).toEqual(['anna.mp4 is on the table already.']);
   });
 
-  it('names a file that cannot be read any more, and one that is damaged', async () => {
+  it('names a file that cannot be read any more, and one that has gaps', async () => {
     await session.add([anna, jonas]);
     await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
     player.ongone(1);
-    session.speakers[0]!.ondamage(3.14159);
+    session.speakers[0]!.onhole(3.14159);
     session.speakers[0]!.ongone();
     expect(messages).toEqual([
       'jonas.mp4 cannot be read right now. If it was moved, remove it and add it again.',
-      'anna.mp4 is damaged. 3.1 s of its sound are missing.',
+      'anna.mp4 has gaps. 3.1 s of its sound are missing.',
       'anna.mp4 cannot be read right now. If it was moved, remove it and add it again.',
     ]);
   });

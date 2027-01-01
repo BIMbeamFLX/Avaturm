@@ -5,9 +5,10 @@ import {
   EncodedAudioPacketSource,
   EncodedPacket,
   MkvOutputFormat,
+  Mp4OutputFormat,
   Output,
 } from 'mediabunny';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeAudio, openAudio } from '../../src/audio/decode';
 
 const SECOND = 48000;
@@ -23,6 +24,7 @@ class Decoder {
     supported: codec !== 'ac-3',
   });
   state = 'unconfigured';
+  private needsKey = true;
   decodeQueueSize = 0;
   ondequeue = () => {};
   private toSkip = 0;
@@ -39,8 +41,10 @@ class Decoder {
     this.toSkip = codec === 'opus' ? description[10]! + 256 * description[11]! : SIZE;
   }
 
-  decode({ data }: { data: Uint8Array }) {
+  decode({ type, data }: { type: string; data: Uint8Array }) {
     if (this.state !== 'configured') throw new DOMException('', 'InvalidStateError');
+    if (this.needsKey && type !== 'key') throw new DOMException('', 'DataError');
+    this.needsKey = false;
     this.decodeQueueSize++;
     this.work = this.work.then(() => {
       if (this.state !== 'configured') return;
@@ -81,8 +85,10 @@ vi.stubGlobal('AudioDecoder', Decoder);
 vi.stubGlobal(
   'EncodedAudioChunk',
   class {
+    type: string;
     data: Uint8Array;
-    constructor(init: { data: Uint8Array }) {
+    constructor(init: { type: string; data: Uint8Array }) {
+      this.type = init.type;
       this.data = init.data.slice();
     }
   },
@@ -99,14 +105,18 @@ interface Recording {
   /** Seconds in which packets were lost. */
   hole?: [number, number];
   damaged?: (packet: number) => boolean;
+  /** A decoder can start at every so manieth packet only. */
+  keys?: number;
   /** Bytes per packet. */
   weight?: number;
+  format?: MkvOutputFormat | Mp4OutputFormat;
 }
 
 async function record({ codec = 'opus', ...rest }: Recording): Promise<Blob> {
-  const { seconds = 6, preSkip = 312, hole = [0, 0], damaged = () => false, weight = 3 } = rest;
+  const { seconds = 6, preSkip = 312, hole = [0, 0], damaged = () => false } = rest;
+  const { keys = 1, weight = 3 } = rest;
   const target = new BufferTarget();
-  const output = new Output({ format: new MkvOutputFormat(), target });
+  const output = new Output({ format: rest.format ?? new MkvOutputFormat(), target });
   const source = new EncodedAudioPacketSource(codec);
   output.addAudioTrack(source);
   await output.start();
@@ -125,21 +135,18 @@ async function record({ codec = 'opus', ...rest }: Recording): Promise<Blob> {
     const number = damaged(i) ? BROKEN : i;
     const data = new Uint8Array(weight);
     data.set([0xf8, number >> 8, number % 256]);
-    await source.add(new EncodedPacket(data, 'key', t, SIZE / SECOND), { decoderConfig });
+    const type = i % keys === 0 ? 'key' : 'delta';
+    await source.add(new EncodedPacket(data, type, t, SIZE / SECOND), { decoderConfig });
   }
   await output.finalize();
   return new Blob([target.buffer!]);
 }
 
 /** What is heard from a frame on: the number of the packet every 10 ms, or -1 in silence. */
-async function hear(
-  file: Blob,
-  from = 0,
-  onloss?: (seconds: number) => void,
-): Promise<Map<number, number>> {
+async function hear(file: Blob, from = 0): Promise<Map<number, number>> {
   const heard = new Map<number, number>();
   const track = (await openAudio(file))!;
-  for await (const { start, left } of decodeAudio(track, from, onloss)) {
+  for await (const { start, left } of decodeAudio(track, from)) {
     for (let at = Math.ceil(start / 480) * 480; at < start + left.length; at += 480) {
       heard.set(at / SECOND, Math.round(left[at - start]! * 4096) - 1);
     }
@@ -180,31 +187,81 @@ it.each([
   [260, 100],
   // What follows is shorter than the damage.
   [128, 522],
-])(
-  'loses only %i damaged packets from number %i on, and says how much that is',
-  async (count, first) => {
-    let lost = 0;
-    const damaged = (i: number) => i >= first && i < first + count;
-    const heard = await hear(await record({ seconds: 15, damaged }), 0, (seconds) => {
-      lost += seconds;
-    });
-    const back = [...heard.keys()].find((t) => t > first / 50)!;
-    expect(back).toBeCloseTo((first + count) / 50, 1);
-    for (const t of [back, 14.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
-    expect(lost).toBeCloseTo(count / 50, 1);
-    expect(decoders).toBeLessThan(20);
-  },
-);
+])('loses only %i damaged packets from number %i on', async (count, first) => {
+  const damaged = (i: number) => i >= first && i < first + count;
+  const heard = await hear(await record({ seconds: 15, damaged }));
+  const back = [...heard.keys()].find((t) => t > first / 50)!;
+  expect(back).toBeCloseTo((first + count) / 50, 1);
+  for (const t of [back, 14.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+  expect(decoders).toBeLessThan(30);
+});
+
+it('finds good sound between two damaged stretches', async () => {
+  const damaged = (i: number) => i >= 100 && i < 700 && !(i >= 400 && i < 500);
+  const heard = await hear(await record({ seconds: 15, damaged }));
+  for (const t of [1.9, 8.1, 9.9, 14.1]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+});
+
+it('starts again only where a decoder can', async () => {
+  const format = new Mp4OutputFormat({ fastStart: 'fragmented' });
+  const file = await record({ format, keys: 10, damaged: (i) => i === 103 });
+  const heard = await hear(file);
+  for (const t of [1.9, 2.3, 5.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+});
 
 it('soon gives up on sound that is damaged from end to end', async () => {
-  let lost = 0;
-  const file = await record({ seconds: 60, damaged: () => true });
-  const heard = await hear(file, 0, (seconds) => {
-    lost += seconds;
-  });
+  const heard = await hear(await record({ seconds: 60, damaged: () => true }));
   expect(heard.size).toBe(0);
-  expect(decoders).toBeLessThan(30);
-  expect(lost).toBeCloseTo(60, 1);
+  expect(decoders).toBeLessThan(40);
+});
+
+describe('where the reader of the file gives up', () => {
+  /** Write `damage` into one of the parts of a file with this name. Every part lasts a second. */
+  const hurt = async (
+    file: Blob,
+    part: number,
+    name: number[],
+    offset: number,
+    damage: number[],
+  ) => {
+    const bytes = await file.bytes();
+    let at = -1;
+    for (let n = 0; n <= part; n++) {
+      do at++;
+      while (at < bytes.length && !name.every((byte, i) => byte === bytes[at + i]));
+    }
+    expect(at).toBeLessThan(bytes.length);
+    bytes.set(damage, at + offset);
+    return new Blob([bytes]);
+  };
+  const inFragments = async (part: number) =>
+    hurt(
+      await record({ seconds: 9, format: new Mp4OutputFormat({ fastStart: 'fragmented' }) }),
+      part,
+      [0x6d, 0x6f, 0x6f, 0x66],
+      -4,
+      Array(64).fill(0),
+    );
+  /** Its time claims to have 15 bytes. */
+  const inClusters = async (part: number) =>
+    hurt(await record({ seconds: 9 }), part, [0x1f, 0x43, 0xb6, 0x75], 10, [0xe7, 0x8f]);
+
+  it.each([
+    ['ends', 0, inFragments],
+    ['ends', 3, inFragments],
+    ['throws', 0, inClusters],
+    ['throws', 3, inClusters],
+  ])('goes on behind the place where it %s in second %i', async (_, second, make) => {
+    const file = await make(second);
+    const all = await hear(file);
+    const jumped = await hear(file, (second + 0.5) * SECOND);
+    // The next half second may be lost, too.
+    for (let t = 0.6; t < 9; t++) {
+      const wanted = Math.floor(t) === second ? undefined : recorded(t);
+      expect(all.get(t), `${t} s`).toBe(wanted);
+      if (t > second) expect(jumped.get(t), `${t} s after a jump`).toBe(wanted);
+    }
+  });
 });
 
 it('finds the sound that can be decoded behind one that cannot', async () => {

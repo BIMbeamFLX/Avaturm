@@ -11,7 +11,7 @@ import {
   Output,
 } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
-import { withIndex } from '../../src/studio/webm-index';
+import { withIndex } from '../../src/file/webm-index';
 
 const SECONDS = 120;
 

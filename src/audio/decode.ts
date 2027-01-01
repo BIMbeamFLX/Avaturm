@@ -9,6 +9,7 @@ import {
   type InputAudioTrack,
   PCM_AUDIO_CODECS,
 } from 'mediabunny';
+import { packetAt, packetsFrom } from '../file/packets';
 import { SAMPLE_RATE } from './format';
 import { type DecodedBlock, type PcmChunk, placeOnTimeline } from './timeline';
 
@@ -28,24 +29,13 @@ export function primarySound(input: Input): Promise<InputAudioTrack | null> {
   return input.getPrimaryAudioTrack({ filter: (track) => track.canDecode() });
 }
 
-/**
- * Decode an audio track to 48 kHz. The first chunk covers `fromFrame` or lies before it. `onloss`
- * is told how many seconds are left out where the file is damaged.
- */
-export function decodeAudio(
-  track: InputAudioTrack,
-  fromFrame = 0,
-  onloss: (seconds: number) => void = () => {},
-): AsyncGenerator<PcmChunk> {
-  return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS, onloss));
+/** Decode an audio track to 48 kHz. The first chunk covers `fromFrame` or lies before it. */
+export function decodeAudio(track: InputAudioTrack, fromFrame = 0): AsyncGenerator<PcmChunk> {
+  return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS));
 }
 
-/** Where packets are damaged, the sound has a hole. */
-async function* decodedBlocks(
-  track: InputAudioTrack,
-  from: number,
-  onloss: (seconds: number) => void,
-): AsyncGenerator<DecodedBlock> {
+/** Where the file is damaged, the sound has a hole. */
+async function* decodedBlocks(track: InputAudioTrack, from: number): AsyncGenerator<DecodedBlock> {
   const codec = await track.getCodec();
   if (PCM_AUDIO_CODECS.some((pcm) => pcm === codec)) {
     for await (const sample of new AudioSampleSink(track).samples(from)) {
@@ -55,41 +45,48 @@ async function* decodedBlocks(
   }
   const sink = new EncodedPacketSink(track);
   const config = (await track.getDecoderConfig())!;
-  let start = (await sink.getKeyPacket(from)) ?? (await sink.getFirstKeyPacket());
-  /** The last packet that is known to be damaged, and where the hole around it begins. */
+  let start = await packetAt(sink, from);
+  /** The last packet that is known to be damaged. */
   let damaged: EncodedPacket | null = null;
-  let hole: number | null = null;
-  /** So many packets behind the damaged one the decoder starts again. */
+  /** So many packets behind it the decoder starts again. */
   let leap = 0;
   let found = false;
   while (start) {
     const unheard: EncodedPacket[] = [];
     try {
-      for await (const block of decodePackets(config, sink.packets(start), unheard)) {
+      for await (const block of decodePackets(config, packetsFrom(sink, start), unheard)) {
         if (leap > 1) break;
-        if (hole !== null) onloss(block.timestamp - hole);
-        hole = null;
         leap = 0;
         found = false;
         yield block;
       }
-      if (leap <= 1) break;
+      if (leap <= 1) return;
       found = true;
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
       damaged = unheard[0] ?? null;
-      hole ??= damaged?.timestamp ?? null;
     }
-    // The leaps double until there is sound again, or a file that is damaged from end to end would
-    // take for ever. Then they halve, to find where the sound begins.
+    // The leaps grow until there is sound again, or a file that is damaged from end to end would
+    // take for ever. They grow slowly, to miss little good sound between two damaged stretches. Then
+    // they halve, to find where the sound begins.
     do {
-      leap = Math.max(1, found ? leap / 2 : 2 * leap);
-      start = damaged;
-      for (let i = 0; start && i < leap; i++) start = await sink.getNextKeyPacket(start);
+      leap = Math.max(1, found ? leap / 2 : 1.25 * leap);
+      start = damaged && (await keyPacketBehind(sink, damaged, leap));
       found ||= !start;
     } while (!start && leap > 1);
   }
-  if (damaged && hole !== null) onloss(damaged.timestamp + damaged.duration - hole);
+}
+
+/** The packet at which a decoder can start, about `n` of them behind another one. */
+async function keyPacketBehind(
+  sink: EncodedPacketSink,
+  first: EncodedPacket,
+  n: number,
+): Promise<EncodedPacket | null> {
+  for await (const packet of packetsFrom(sink, first)) {
+    if (packet !== first && packet.type === 'key' && --n <= 0) return packet;
+  }
+  return null;
 }
 
 /**

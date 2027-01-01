@@ -2,16 +2,14 @@ import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { primarySound } from '../audio/decode';
 import { PEAKS_PER_SECOND } from '../audio/format';
 import type { WaveformNews } from '../audio/waveform-worker';
+import { withIndex } from '../file/webm-index';
 import { FaceTracking } from '../track/face-tracking';
 import type { FaceView } from '../track/live';
 import { PictureFeed } from '../video/picture-feed';
 import { NATURAL, type VoiceSettings } from '../voice/settings';
-import { withIndex } from './webm-index';
 
 /** No tile is wider than this, so larger pictures would only cost time. */
 const PICTURE_WIDTH = 1280;
-/** Seconds of sound. Some recordings begin or end with a packet that nobody can decode. */
-const NOTICEABLE_LOSS = 0.1;
 
 interface Media {
   duration: number;
@@ -64,8 +62,8 @@ export class Speaker {
   onsound: () => void = () => {};
   /** The file cannot be read. It is tried again until it can. */
   ongone: () => void = () => {};
-  /** So many seconds of the sound are missing, because the file is damaged. */
-  ondamage: (seconds: number) => void = () => {};
+  /** So many seconds of the sound are missing in the file. */
+  onhole: (seconds: number) => void = () => {};
 
   private readonly feed: PictureFeed;
   private waveform: Worker | null = null;
@@ -152,7 +150,7 @@ export class Speaker {
       if (data.type === 'gone') this.ongone();
       else if (data.type === 'end') {
         worker.terminate();
-        if (data.lost > NOTICEABLE_LOSS) this.ondamage(data.lost);
+        if (data.lost > 0) this.onhole(data.lost);
       } else {
         const room = this.peaks.length - data.at;
         if (room > 0) this.peaks.set(data.peaks.subarray(0, room), data.at);

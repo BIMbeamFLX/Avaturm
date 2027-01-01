@@ -20,9 +20,24 @@ const NOBODY = { faceLandmarks: [], faceBlendshapes: [], facialTransformationMat
 /** What the tracker was given to look at, in milliseconds, and what it sees. */
 let looked: number[] = [];
 let sight: object = NOBODY;
-/** Pictures at which the decoder stops, and how often each of them still does. */
+/** Pictures at which the decoder or the reader of the file stops, and how often each still does. */
 let broken = new Map<number, number>();
 let trouble = 'EncodingError';
+/** A picture that the file calls a key frame, although nobody can start there. */
+let falseKey = -1;
+/** The times of the file begin anew behind each key frame. */
+let beginsAnew = false;
+/** The browser has a decoder for the video. */
+let canDecode = true;
+/** Whether everything seems to end at a picture. */
+const stopsAt = (i: number) => {
+  const left = broken.get(i) ?? 0;
+  if (left === 0) return false;
+  broken.set(i, left - 1);
+  stops++;
+  if (trouble === 'the end') return true;
+  throw new DOMException('Decoding error.', trouble);
+};
 /** The graphics driver goes down when a decoder stops. */
 let driverFails = false;
 let stops = 0;
@@ -36,7 +51,7 @@ vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => {
 vi.mock('mediabunny', () => {
   const indexAt = (t: number) => TIMES.findLastIndex((time) => time <= t + 1e-9);
   const keyAt = (i: number) =>
-    i < 0 ? null : { i: i - (i % KEY), timestamp: TIMES[i - (i % KEY)] };
+    i < 0 ? null : { timestamp: TIMES[i - (i % KEY)], sequenceNumber: i - (i % KEY) };
   return {
     ALL_FORMATS: [],
     BlobSource: class {},
@@ -44,25 +59,31 @@ vi.mock('mediabunny', () => {
       getPrimaryVideoTrack = async () => ({
         getDisplayWidth: async () => 64,
         getDisplayHeight: async () => 36,
+        determinePacketType: async ({ sequenceNumber }: { sequenceNumber: number }) =>
+          sequenceNumber === falseKey ? 'delta' : 'key',
+        canDecode: async () => canDecode,
       });
       [Symbol.dispose]() {}
     },
     EncodedPacketSink: class {
       getKeyPacket = async (t: number) => keyAt(indexAt(t));
       getFirstKeyPacket = async () => keyAt(0);
-      getNextKeyPacket = async ({ i }: { i: number }) =>
-        i + KEY < TIMES.length ? keyAt(i + KEY) : null;
+      getNextKeyPacket = async ({ sequenceNumber }: { sequenceNumber: number }) => {
+        if (beginsAnew) return keyAt(0);
+        const next = sequenceNumber + KEY;
+        // The reader has to get there first.
+        if (trouble === 'Error' || trouble === 'the end') {
+          for (let i = sequenceNumber + 1; i < next; i++) if (stopsAt(i)) return null;
+        }
+        return next < TIMES.length ? keyAt(next) : null;
+      };
+      getPacket = async () => ({ timestamp: TIMES.at(-1) });
     },
     VideoSampleSink: class {
       async *samples(from: number, to: number) {
         const first = Math.max(0, indexAt(from));
-        for (let i = keyAt(first)!.i; i < TIMES.length && TIMES[i]! < to; i++) {
-          const left = broken.get(i) ?? 0;
-          if (left > 0) {
-            broken.set(i, left - 1);
-            stops++;
-            throw new DOMException('Decoding error.', trouble);
-          }
+        for (let i = first - (first % KEY); i < TIMES.length && TIMES[i]! < to; i++) {
+          if (stopsAt(i)) return;
           if (i >= first) yield { timestamp: TIMES[i], draw() {}, close() {} };
         }
       }
@@ -125,7 +146,7 @@ const rounded = (pictures: readonly number[]) => pictures.map((t) => Number(t.to
 
 beforeEach(() => {
   [looked, sight, broken, trouble, waited] = [[], NOBODY, new Map(), 'EncodingError', []];
-  [driverFails, stops] = [false, 0];
+  [driverFails, stops, falseKey, beginsAnew, canDecode] = [false, 0, -1, false, true];
 });
 
 it('gives every picture to exactly one stretch', async () => {
@@ -155,16 +176,34 @@ it('joins the right points of the face', async () => {
   });
 });
 
-it.each(['EncodingError', 'DataError'])('goes on behind damage that ends in a %s', async (name) => {
-  trouble = name;
-  for (const i of [0, 130, 131, 2999]) broken.set(i, Infinity);
-  const good = (i: number) => i >= 50 && (i < 130 || i >= 150) && i < 2999;
-  const expected = rounded(TIMES.filter((_, i) => good(i)));
-  expect(await times([0, 60], [60, Infinity])).toEqual(expected);
-  // The tracker never looks back.
-  expect(looked.filter((ms) => ms < 59_000)).toEqual(
-    looked.filter((ms) => ms < 59_000).toSorted((a, b) => a - b),
-  );
+it.each(['EncodingError', 'DataError', 'Error', 'the end'])(
+  'goes on behind damage that shows as %s',
+  async (name) => {
+    trouble = name;
+    for (const i of [0, 130, 131, 2999]) broken.set(i, Infinity);
+    const good = (i: number) => i >= 50 && (i < 130 || i >= 150) && i < 2999;
+    const expected = rounded(TIMES.filter((_, i) => good(i)));
+    expect(await times([0, 60], [60, Infinity])).toEqual(expected);
+    // The tracker never looks back.
+    expect(looked.filter((ms) => ms < 59_000)).toEqual(
+      looked.filter((ms) => ms < 59_000).toSorted((a, b) => a - b),
+    );
+  },
+);
+
+it('does not go round in circles when the times of a file begin anew', async () => {
+  beginsAnew = true;
+  broken.set(130, Infinity);
+  const expected = TIMES.filter((_, i) => i >= 1 && i < 1501 && (i < 130 || i >= 150));
+  expect(await times([0, 60])).toEqual(rounded(expected));
+});
+
+it('goes on at a true key frame only', async () => {
+  trouble = 'Error';
+  broken.set(130, Infinity);
+  falseKey = 150;
+  const expected = TIMES.filter((_, i) => i >= 1 && i < 1501 && (i < 130 || i >= 200));
+  expect(await times([0, 60])).toEqual(rounded(expected));
 });
 
 it('loses nothing when the decoder has only crashed, and gives it time to come back', async () => {
@@ -181,7 +220,10 @@ it('does not take a stretch for done whose end went down with the graphics drive
 });
 
 it('does not take other troubles for damage', async () => {
+  broken.set(130, 2);
   trouble = 'NotSupportedError';
-  broken.set(130, 1);
+  await expect(track(0, 60)).rejects.toThrow('Decoding error.');
+  trouble = 'Error';
+  canDecode = false;
   await expect(track(0, 60)).rejects.toThrow('Decoding error.');
 });

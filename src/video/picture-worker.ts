@@ -6,6 +6,7 @@ import {
   type VideoSample,
   VideoSampleSink,
 } from 'mediabunny';
+import { packetBehind } from '../file/packets';
 
 /** Page to worker. Times are seconds in the file. */
 export type ToPictures =
@@ -93,6 +94,7 @@ async function open(time: number): Promise<void> {
 }
 
 async function pump(current: NonNullable<typeof pictures>, own: number): Promise<void> {
+  const { packets } = await sinks;
   try {
     for await (const sample of current) {
       while (waiting >= AHEAD && current === pictures) {
@@ -103,9 +105,12 @@ async function pump(current: NonNullable<typeof pictures>, own: number): Promise
       if (current !== pictures) return sample.close();
       send(sample, own, false);
     }
+    // In some damaged files the pictures only seem to end.
+    if (!(await packetBehind(packets, last))) return;
   } catch {
-    if (current === pictures) post({ type: 'broken', run: own });
+    // It is told below.
   }
+  if (current === pictures) post({ type: 'broken', run: own });
 }
 
 /**

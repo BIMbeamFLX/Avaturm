@@ -70,8 +70,9 @@ tracks are one file per speaker: if the browser asks whether it may download sev
   of 42 minutes with three speakers needed 1.5 GB of memory.
 - **Recordings made in a browser** have no index as WebM. Such a file is read once when you add it:
   a gigabyte took 4 to 7 seconds from a fast SSD.
-- **Damaged recordings** play as far as they can. Sound that cannot be decoded stays silent, and the
-  app says how many seconds are missing. Firefox covers up damaged AAC by itself and says nothing.
+- **Damaged recordings** go on behind the damage. In between it is silent, and the app says how many
+  seconds are missing. Two things go unnoticed: an MP4 that Chromium has recorded may end at the
+  damage, and Firefox covers up damaged AAC by itself.
 - **One microphone per person.** Two voices in one recording sound rough when they are changed, and
   a strong echo gets lost.
 - **Not tried with real people yet.** All tests use drawn faces and computer voices.
@@ -125,6 +126,7 @@ browsers are read once more when they are opened, to give them an index.
 | [`src/voice`](src/voice) | The voice changer: pitch and formants ([`pitch/`](src/voice/pitch)), robot, radio, room |
 | [`src/audio`](src/audio) | Decodes, resamples and mixes all speakers. Playing and exporting use the same mixer, so they sound the same. |
 | [`src/video`](src/video) | Shows the pictures that belong to the sound that is heard |
+| [`src/file`](src/file) | Finds the way through recordings that are damaged or have no index |
 | [`src/studio`](src/studio) | The speakers, the playhead and what is running |
 | [`src/ui`](src/ui) | The page |
 

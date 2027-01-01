@@ -2,12 +2,14 @@ import { FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision
 import {
   ALL_FORMATS,
   BlobSource,
+  type EncodedPacket,
   EncodedPacketSink,
   Input,
   type InputVideoTrack,
   type VideoSample,
   VideoSampleSink,
 } from 'mediabunny';
+import { onlyDamage, packetBehind } from '../file/packets';
 import { BLENDSHAPE_NAMES } from './blendshapes';
 import { serializeFrames, type TrackFrame } from './format';
 import type { FrameBatch } from './live';
@@ -127,7 +129,7 @@ async function run(job: ToWorker & { type: 'start' }) {
 }
 
 /**
- * The pictures of a stretch. Where one is damaged, those up to the next key frame are missing.
+ * The pictures of a stretch. Where the file is damaged, those up to the next key frame are missing.
  * Some may come twice.
  */
 async function* picturesOf(
@@ -135,8 +137,6 @@ async function* picturesOf(
   from: number,
   to: number,
 ): AsyncGenerator<VideoSample> {
-  const packets = new EncodedPacketSink(video);
-  const checked = { verifyKeyPackets: true };
   let start = from;
   let last = from;
   let failedAt = -Infinity;
@@ -146,25 +146,45 @@ async function* picturesOf(
         last = sample.timestamp;
         yield sample;
       }
-      return;
     } catch (e) {
-      // A damaged key frame is no key frame any more. Decoders call that a DataError.
       const { name } = e as Error;
-      if (name !== 'EncodingError' && name !== 'DataError') throw e;
-      // Decoders crash, too. Only a place that fails twice is damaged.
-      const damaged = last - failedAt < 1;
-      failedAt = last;
-      if (damaged) {
-        const key =
-          (await packets.getKeyPacket(Math.max(start, last), checked)) ??
-          (await packets.getFirstKeyPacket(checked));
-        start = (key && (await packets.getNextKeyPacket(key, checked)))?.timestamp ?? Infinity;
-      } else {
-        start = last;
-        await new Promise((resolve) => setTimeout(resolve, CRASH_PAUSE_MS));
-      }
+      // A damaged key frame is no key frame any more. Decoders call that a DataError.
+      if (name === 'EncodingError' || name === 'DataError') {
+        // Decoders crash, too. Only a place that fails twice is damaged.
+        const crashed = last - failedAt >= 1;
+        failedAt = last;
+        if (crashed) {
+          start = last;
+          await new Promise((resolve) => setTimeout(resolve, CRASH_PAUSE_MS));
+          continue;
+        }
+      } else if (await video.canDecode()) onlyDamage(e);
+      else throw e;
     }
+    // In some damaged files the pictures only seem to end.
+    start = await nextKeyFrame(video, Math.max(start, last));
   }
+}
+
+/** When the first key frame behind a moment is shown, or never. */
+async function nextKeyFrame(video: InputVideoTrack, time: number): Promise<number> {
+  const packets = new EncodedPacketSink(video);
+  const checked = { verifyKeyPackets: true };
+  let next: EncodedPacket | null = null;
+  try {
+    const key =
+      (await packets.getKeyPacket(time, checked)) ?? (await packets.getFirstKeyPacket(checked));
+    next = key && (await packets.getNextKeyPacket(key, checked));
+  } catch (e) {
+    onlyDamage(e);
+  }
+  // Where the file is damaged, its reader may not get there. Or times begin anew in the middle.
+  if (!next || next.timestamp <= time) next = await packetBehind(packets, time);
+  // Files mark some pictures as key frames at which a browser cannot start.
+  while (next && (await video.determinePacketType(next)) === 'delta') {
+    next = await packetBehind(packets, next.timestamp);
+  }
+  return next?.timestamp ?? Infinity;
 }
 
 function pack(
