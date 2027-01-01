@@ -164,7 +164,7 @@ Chromium and 1 ms in Firefox at the 90th percentile.
 | What happened | How the app knows | Text |
 |---|---|---|
 | Not allowed, by person or system | `NotAllowedError` | `The browser may not use the webcam. Allow it beside the address of the page, or for the browser in the privacy settings of your system, and try again.` |
-| No webcam | `NotFoundError` | `The browser finds no webcam. Plug one in and try again.` |
+| No webcam | `NotFoundError` | `The browser finds no webcam. Plug one in. If there is one, restart the browser.` |
 | The chosen webcam is gone | `OverconstrainedError` | `This webcam is gone. Go live again to use another one.` |
 | Busy, broken, slow to start | `NotReadableError`, `AbortError` | `The webcam does not start. Close other programs that use it, check the privacy settings of your system and try again.` |
 | Any other rejection | any other name | `The webcam does not start.` |
@@ -173,7 +173,11 @@ Chromium and 1 ms in Firefox at the 90th percentile.
 | Avatar does not load | A5 | `The avatar cannot be shown. <reason>` |
 
 - **L34** Each row must stop the webcam, lead to Off and show exactly its text as one message, in
-  Asking too. Afterwards the entry buttons must work without a reload.
+  Asking too. Afterwards the entry buttons must work without a reload. *On the reference laptop, the
+  process for the webcam crashed in the Intel graphics driver in 52 of 262 starts of Chrome and
+  Chromium and in 1 of 28 of Edge, 0.2 to 0.6 s after it was on, without this page, too. After 5 of
+  10 such crashes the browser found no webcam any more. That was the webcam for tests, not a real
+  one.*
 - **L35** The message must not time out. It goes with a click on it, with the next one, or when a
   webcam is asked for again. *To allow a webcam, people may have to leave the page.*
 

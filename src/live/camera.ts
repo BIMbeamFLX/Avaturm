@@ -22,7 +22,7 @@ const BUSY =
 const PROBLEMS: Record<string, string> = {
   NotAllowedError:
     'The browser may not use the webcam. Allow it beside the address of the page, or for the browser in the privacy settings of your system, and try again.',
-  NotFoundError: 'The browser finds no webcam. Plug one in and try again.',
+  NotFoundError: 'The browser finds no webcam. Plug one in. If there is one, restart the browser.',
   // Only the choice of a webcam is a must.
   OverconstrainedError: 'This webcam is gone. Go live again to use another one.',
   // Firefox says so, too, when Windows forbids the webcam.
