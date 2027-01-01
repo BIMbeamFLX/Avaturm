@@ -18,6 +18,9 @@ const LATEST_START = 86_400;
 const listed = (speakers: readonly Speaker[]) =>
   new Intl.ListFormat('en').format(speakers.map((s) => s.name));
 
+const unreadable = ({ name }: File) =>
+  `${name} cannot be read right now. If it was moved, remove it and add it again.`;
+
 /** Everything that is on the desk: the speakers, the playhead and what is running. */
 export class Session {
   title = '';
@@ -130,6 +133,9 @@ export class Session {
         speaker.ontracking = () => this.onprogress();
         speaker.tracking.onfail = (reason) =>
           this.onmessage(`The face in ${name} was not tracked. ${reason}`);
+        speaker.ongone = () => this.onmessage(unreadable(file));
+        speaker.ondamage = (seconds) =>
+          this.onmessage(`${name} is damaged. ${seconds.toFixed(1)} s of its sound are missing.`);
         speaker.onsound = () => {
           // Comes many times per second, but finding out who speaks takes a while.
           this.relisten ??= setTimeout(() => {
@@ -228,6 +234,8 @@ export class Session {
       const atEnd = this.time >= this.duration - 0.05;
       if (atEnd || this.speakers.some((s) => s.followsTracker)) this.seek(atEnd ? 0 : this.time);
       this.playing = true;
+      // The sound card may take a second to wake up.
+      this.onchange();
       await this.loading;
       if (this.playing) await this.ready?.play();
     }
@@ -330,9 +338,8 @@ export class Session {
         const player = await this.player;
         player.onstatus = (status) => this.follow(status);
         const files = this.speakers.map((s) => s.file);
-        for (const index of await player.open(files)) {
-          this.onmessage(`${files[index]!.name} cannot be read any more. Add it again.`);
-        }
+        player.ongone = (index) => this.onmessage(unreadable(files[index]!));
+        await player.open(files);
         // Somebody may have jumped or pressed Play before the player was ready.
         const { time } = this;
         this.ready = player;

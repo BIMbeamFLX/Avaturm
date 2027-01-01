@@ -5,7 +5,8 @@ import { NATURAL } from '../../src/voice/settings';
 
 const player = vi.hoisted(() => ({
   time: 0,
-  open: vi.fn(async (): Promise<number[]> => []),
+  ongone: (_: number) => {},
+  open: vi.fn(async () => {}),
   channels: vi.fn((_: ChannelSettings[]) => {}),
   seek: vi.fn(),
   play: vi.fn(async () => {}),
@@ -106,12 +107,31 @@ describe('opening files', () => {
     expect(messages).toEqual(['anna.mp4 is on the table already.']);
   });
 
-  it('names a file that has gone in the meantime', async () => {
-    player.open.mockResolvedValueOnce([1]);
+  it('names a file that cannot be read any more, and one that is damaged', async () => {
     await session.add([anna, jonas]);
-    await vi.waitFor(() => expect(messages).toHaveLength(1));
-    expect(messages[0]).toContain('jonas.mp4');
+    await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
+    player.ongone(1);
+    session.speakers[0]!.ondamage(3.14159);
+    session.speakers[0]!.ongone();
+    expect(messages).toEqual([
+      'jonas.mp4 cannot be read right now. If it was moved, remove it and add it again.',
+      'anna.mp4 is damaged. 3.1 s of its sound are missing.',
+      'anna.mp4 cannot be read right now. If it was moved, remove it and add it again.',
+    ]);
   });
+});
+
+it('shows at once that it plays, even if the sound card still has to wake up', async () => {
+  await session.add([anna]);
+  await vi.waitFor(() => expect(player.seek).toHaveBeenCalled());
+  const awake = Promise.withResolvers<void>();
+  player.play.mockReturnValueOnce(awake.promise);
+  const seen: boolean[] = [];
+  session.onchange = () => seen.push(session.playing);
+  const pressed = session.togglePlay();
+  expect(seen).toEqual([true]);
+  awake.resolve();
+  await pressed;
 });
 
 describe('two speakers', () => {

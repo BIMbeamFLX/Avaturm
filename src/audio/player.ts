@@ -1,5 +1,5 @@
 import { BLOCK, SAMPLE_RATE } from './format';
-import type { OpenFiles, Status, ToWorklet } from './messages';
+import type { FeederNews, OpenFiles, Status, ToWorklet } from './messages';
 import type { ChannelSettings } from './mixer';
 import workletUrl from './mixer-worklet.ts?worker&url';
 import { SpeakerClock } from './speaker-clock';
@@ -14,6 +14,8 @@ const GRID = 2 * BLOCK;
 export class Player {
   /** Called about 25 times per second, and at once when the state changes. */
   onstatus: (status: Status) => void = () => {};
+  /** The file with this index cannot be read. It is silent until it can be read again. */
+  ongone: (index: number) => void = () => {};
 
   private readonly feeder = new Worker(new URL('./feed-worker.ts', import.meta.url), {
     type: 'module',
@@ -55,21 +57,23 @@ export class Player {
     return new Player(context, node);
   }
 
-  /** Replace all files. Follow with channels() and seek(). Returns which of them cannot be read. */
-  async open(files: Blob[]): Promise<number[]> {
+  /** Replace all files. Follow with channels() and seek(). */
+  async open(files: Blob[]): Promise<void> {
     const { port1, port2 } = new MessageChannel();
-    const ready = new Promise<number[]>((resolve, reject) => {
-      this.feeder.onmessage = ({ data }: MessageEvent<number[]>) => resolve(data);
+    const ready = new Promise<void>((resolve, reject) => {
+      this.feeder.onmessage = ({ data }: MessageEvent<FeederNews>) => {
+        if (data.type === 'gone') this.ongone(data.index);
+        else resolve();
+      };
       this.feeder.onerror = (e) => reject(new Error(e.message));
     });
     const job: OpenFiles = { files, port: port1 };
     this.feeder.postMessage(job, [port1]);
-    const gone = await ready;
+    await ready;
     // Hold the time until the next seek: the mixer now starts afresh.
     this.target = this.time;
     this.epoch++;
     this.send({ type: 'open', speakers: files.length, feed: port2 }, [port2]);
-    return gone;
   }
 
   channels(channels: ChannelSettings[]): void {

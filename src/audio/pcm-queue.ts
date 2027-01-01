@@ -34,19 +34,16 @@ export class PcmQueue {
     left.fill(0);
     right.fill(0);
     const end = start + left.length;
-    let passed = 0;
+    const endOf = (chunk: PcmChunk) => chunk.start + chunk.left.length;
+    while (this.chunks[0] && endOf(this.chunks[0]) <= start) this.chunks.shift();
     for (const chunk of this.chunks) {
-      const chunkEnd = chunk.start + chunk.left.length;
-      if (chunkEnd <= start) {
-        passed++;
-        continue;
-      }
       if (chunk.start >= end) break;
       const from = Math.max(start, chunk.start);
-      const to = Math.min(end, chunkEnd);
+      const to = Math.min(end, endOf(chunk));
+      // After a read error some sound comes twice, and the second time it may have passed already.
+      if (to <= from) continue;
       left.set(chunk.left.subarray(from - chunk.start, to - chunk.start), from - start);
       right.set(chunk.right.subarray(from - chunk.start, to - chunk.start), from - start);
     }
-    if (passed > 0) this.chunks.splice(0, passed);
   }
 }

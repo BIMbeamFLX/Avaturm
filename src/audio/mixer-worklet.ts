@@ -29,6 +29,8 @@ class StudioProcessor extends AudioWorkletProcessor {
   private length = 0;
   private wanted = false;
   private jump: Seek | null = null;
+  /** New files, and all that follows them, wait until the old sound has faded out. */
+  private readonly held: ToWorklet[] = [];
   private gain = 0;
   private state: PlayState = 'paused';
   /** Frame of the context at which the mixer reached its position. */
@@ -37,15 +39,21 @@ class StudioProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super();
-    this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => this.receive(data);
+    this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
+      if (data.type === 'open' || this.held.length > 0) this.held.push(data);
+      else this.receive(data);
+    };
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const [left, right] = outputs[0]!;
     if (!left || !right) return true;
-    if (this.jump && this.gain === 0) this.seek(this.jump);
+    if (this.gain === 0) {
+      while (this.held.length > 0) this.receive(this.held.shift()!);
+      if (this.jump) this.seek(this.jump);
+    }
 
-    const wanted = this.wanted && !this.jump;
+    const wanted = this.wanted && !this.jump && this.held.length === 0;
     const needed = this.state === 'playing' ? FADE_OUT_FRAMES : START_FRAMES;
     const running = wanted && this.mixer.buffered() >= needed;
     let state: PlayState = wanted ? 'waiting' : 'paused';
@@ -75,7 +83,6 @@ class StudioProcessor extends AudioWorkletProcessor {
         this.mixer = new Mixer(
           Array.from({ length: message.speakers }, () => new VoiceChain(new PitchShifter())),
         );
-        this.gain = 0;
         break;
       case 'channels':
         message.channels.forEach((channel, i) => this.mixer.set(i, channel));

@@ -1,45 +1,52 @@
 import type { InputAudioTrack } from 'mediabunny';
 import { decodeAudio, openAudio } from './decode';
 import { SAMPLE_RATE } from './format';
-import type { Feed, OpenFiles, ToFeeder } from './messages';
+import type { Feed, FeederNews, OpenFiles, ToFeeder } from './messages';
 import type { PcmChunk } from './timeline';
 
 /** Decoded sound kept ahead of the playhead. */
 const AHEAD = 1.5 * SAMPLE_RATE;
 /** Small decoder blocks are sent together, so the audio thread has less to unpack. */
 const BATCH = 4800;
+/** While the playhead is dragged, a jump comes with every picture. Only the last one is worth it. */
+const SETTLE_MS = 30;
+/** Wait this long before reading a file again that could not be read. Its disk may come back. */
+const RETRY_MS = 1000;
+
+/** Undefined while the file is not open, null when it has no sound. */
+type Track = InputAudioTrack | null | undefined;
+
+const tell = (news: FeederNews) => self.postMessage(news);
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let stopCurrent = () => {};
 
-self.onmessage = async ({ data }: MessageEvent<OpenFiles>) => {
+self.onmessage = async ({ data: { files, port } }: MessageEvent<OpenFiles>) => {
   stopCurrent();
-  const { files, port } = data;
-  // A file that has gone since it was added is silent.
-  const gone: number[] = [];
-  const open = (file: Blob, index: number) =>
-    openAudio(file).catch(() => {
-      gone.push(index);
-      return null;
-    });
-  stopCurrent = serve(await Promise.all(files.map(open)), port);
-  self.postMessage(gone);
+  const tracks = await Promise.all(files.map((file) => openAudio(file).catch(() => undefined)));
+  stopCurrent = serve(files, tracks, port);
+  tell({ type: 'open' });
 };
 
-function serve(tracks: (InputAudioTrack | null)[], port: MessagePort): () => void {
+function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
   let epoch = -1;
   let at: number[] = [];
   let wake = Promise.withResolvers<void>();
+  /** Files that could not be read the last time. */
+  const gone = new Set<number>();
 
   const send = (index: number, own: number, chunk?: PcmChunk) => {
     const message: Feed = { epoch: own, index, chunk };
     port.postMessage(message, chunk ? [...new Set([chunk.left.buffer, chunk.right.buffer])] : []);
   };
 
-  const feed = async (index: number, from: number, own: number) => {
+  const pour = async (index: number, own: number) => {
+    if (tracks[index] === undefined) tracks[index] = await openAudio(files[index]!);
     const track = tracks[index];
     if (track) {
-      for await (const chunk of batched(decodeAudio(track, from))) {
+      for await (const chunk of batched(decodeAudio(track, at[index]!))) {
         if (own !== epoch) return;
+        gone.delete(index);
         const end = chunk.start + chunk.left.length;
         send(index, own, chunk);
         while (own === epoch && end > at[index]! + AHEAD) await wake.promise;
@@ -49,14 +56,28 @@ function serve(tracks: (InputAudioTrack | null)[], port: MessagePort): () => voi
     if (own === epoch) send(index, own);
   };
 
+  const feed = async (index: number, own: number) => {
+    await pause(SETTLE_MS);
+    while (own === epoch) {
+      try {
+        return await pour(index, own);
+      } catch {
+        if (own !== epoch) return;
+        // Silent for now, so the others can go on.
+        send(index, own);
+        if (!gone.has(index)) tell({ type: 'gone', index });
+        gone.add(index);
+        tracks[index] = undefined;
+        await pause(RETRY_MS);
+      }
+    }
+  };
+
   port.onmessage = ({ data }: MessageEvent<ToFeeder>) => {
     at = data.at;
     if (data.type === 'start') {
       epoch = data.epoch;
-      data.at.forEach((from, index) => {
-        // A file that breaks off in the middle is silent from there on.
-        feed(index, from, epoch).catch(() => send(index, data.epoch));
-      });
+      files.forEach((_, index) => void feed(index, epoch));
     }
     wake.resolve();
     wake = Promise.withResolvers();

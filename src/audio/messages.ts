@@ -28,6 +28,13 @@ export interface OpenFiles {
   port: MessagePort;
 }
 
+/** Feeder to page. */
+export type FeederNews =
+  /** It is ready for the first jump. */
+  | { type: 'open' }
+  /** The file with this index cannot be read. It is silent until it can be read again. */
+  | { type: 'gone'; index: number };
+
 /** Audio worklet to feeder. `at` holds the next frame needed, per file. */
 export type ToFeeder =
   { type: 'start'; epoch: number; at: number[] } | { type: 'progress'; at: number[] };

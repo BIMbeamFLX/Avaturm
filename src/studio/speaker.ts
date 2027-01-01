@@ -1,6 +1,7 @@
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
+import { primarySound } from '../audio/decode';
 import { PEAKS_PER_SECOND } from '../audio/format';
-import type { WaveformPart } from '../audio/waveform-worker';
+import type { WaveformNews } from '../audio/waveform-worker';
 import { FaceTracking } from '../track/face-tracking';
 import type { FaceView } from '../track/live';
 import { PictureFeed } from '../video/picture-feed';
@@ -8,6 +9,8 @@ import { NATURAL, type VoiceSettings } from '../voice/settings';
 
 /** No tile is wider than this, so larger pictures would only cost time. */
 const PICTURE_WIDTH = 1280;
+/** Seconds of sound. Some recordings begin or end with a packet that nobody can decode. */
+const NOTICEABLE_LOSS = 0.1;
 
 interface Media {
   duration: number;
@@ -25,10 +28,9 @@ async function openMedia(file: File): Promise<Media> {
     const codec = (await picture.getCodec()) ?? 'this kind of';
     throw new Error(`This browser cannot decode ${codec} video. ${file.name} was not added.`);
   }
-  const sound = await input.getPrimaryAudioTrack();
   return {
     duration: await input.computeDuration(),
-    hasSound: sound !== null && (await sound.canDecode()),
+    hasSound: (await primarySound(input)) !== null,
     width: await picture.getDisplayWidth(),
     height: await picture.getDisplayHeight(),
   };
@@ -59,6 +61,10 @@ export class Speaker {
   ontracking: () => void = () => {};
   /** More of the loudness is known. */
   onsound: () => void = () => {};
+  /** The file cannot be read. It is tried again until it can. */
+  ongone: () => void = () => {};
+  /** So many seconds of the sound are missing, because the file is damaged. */
+  ondamage: (seconds: number) => void = () => {};
 
   private readonly feed: PictureFeed;
   private waveform: Worker | null = null;
@@ -138,11 +144,16 @@ export class Speaker {
       type: 'module',
     });
     this.waveform = worker;
-    worker.onmessage = ({ data }: MessageEvent<WaveformPart>) => {
-      const room = Math.max(0, this.peaks.length - data.at);
-      this.peaks.set(data.peaks.subarray(0, room), data.at);
-      if (data.done) worker.terminate();
-      this.onsound();
+    worker.onmessage = ({ data }: MessageEvent<WaveformNews>) => {
+      if (data.type === 'gone') this.ongone();
+      else if (data.type === 'end') {
+        worker.terminate();
+        if (data.lost > NOTICEABLE_LOSS) this.ondamage(data.lost);
+      } else {
+        const room = this.peaks.length - data.at;
+        if (room > 0) this.peaks.set(data.peaks.subarray(0, room), data.at);
+        this.onsound();
+      }
     };
     worker.postMessage(this.file);
   }

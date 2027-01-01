@@ -1456,6 +1456,9 @@ input[type='range'] {
 .messages :focus-visible {
   outline-color: var(--ink);
 }
+[data-state='empty'] .messages :focus-visible {
+  outline-color: var(--bone);
+}
 
 /* ---------- sizes ---------- */
 

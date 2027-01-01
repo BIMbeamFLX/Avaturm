@@ -16,21 +16,38 @@ import { type DecodedBlock, type PcmChunk, placeOnTimeline } from './timeline';
 const RUN_UP_SECONDS = 0.2;
 /** Packets that wait in front of the decoder. With fewer of them, Firefox takes longer. */
 const QUEUE = 16;
+/** Packets that are left out at once at most, where many are damaged: about a second. */
+const LONGEST_STEP = 64;
 
 /** The sound of a file, or null if it has none that this browser can decode. */
 export async function openAudio(file: Blob): Promise<InputAudioTrack | null> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-  const track = await input.getPrimaryAudioTrack();
-  return track && (await track.canDecode()) ? track : null;
+  return primarySound(input);
 }
 
-/** Decode an audio track to 48 kHz. The first chunk covers `fromFrame` or lies before it. */
-export function decodeAudio(track: InputAudioTrack, fromFrame = 0): AsyncGenerator<PcmChunk> {
-  return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS));
+/** Phones add a second sound track that no browser knows. It must not hide the first. */
+export function primarySound(input: Input): Promise<InputAudioTrack | null> {
+  return input.getPrimaryAudioTrack({ filter: (track) => track.canDecode() });
+}
+
+/**
+ * Decode an audio track to 48 kHz. The first chunk covers `fromFrame` or lies before it. `onloss`
+ * is told how many seconds are left out where the file is damaged.
+ */
+export function decodeAudio(
+  track: InputAudioTrack,
+  fromFrame = 0,
+  onloss: (seconds: number) => void = () => {},
+): AsyncGenerator<PcmChunk> {
+  return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS, onloss));
 }
 
 /** Where a packet is damaged, the sound has a hole. */
-async function* decodedBlocks(track: InputAudioTrack, from: number): AsyncGenerator<DecodedBlock> {
+async function* decodedBlocks(
+  track: InputAudioTrack,
+  from: number,
+  onloss: (seconds: number) => void,
+): AsyncGenerator<DecodedBlock> {
   const codec = await track.getCodec();
   if (PCM_AUDIO_CODECS.some((pcm) => pcm === codec)) {
     for await (const sample of new AudioSampleSink(track).samples(from)) {
@@ -54,9 +71,16 @@ async function* decodedBlocks(track: InputAudioTrack, from: number): AsyncGenera
       if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
       // Go on behind the damaged packet. The steps grow while nothing comes out, or a file that is
       // damaged from end to end would take for ever.
-      start = unheard[0] ?? null;
-      for (let i = 0; start && i < step; i++) start = await sink.getNextKeyPacket(start);
-      step *= 2;
+      const damaged = unheard[0];
+      if (!damaged) return;
+      start = damaged;
+      let end = damaged.timestamp;
+      for (let i = 0; start && i < step; i++) {
+        end = start.timestamp + start.duration;
+        start = await sink.getNextKeyPacket(start);
+      }
+      onloss((start?.timestamp ?? end) - damaged.timestamp);
+      step = Math.min(LONGEST_STEP, 2 * step);
     }
   }
 }
@@ -134,6 +158,13 @@ function silentStart({ codec, description }: AudioDecoderConfig, packets: Encode
 function toBlock(sample: AudioSample, timestamp: number): DecodedBlock {
   const left = plane(sample, 0);
   const right = sample.numberOfChannels > 1 ? plane(sample, 1) : left;
+  // In surround sound the voice is on the third channel, and cameras put microphones there.
+  for (let c = 2; c < sample.numberOfChannels; c++) {
+    plane(sample, c).forEach((v, i) => {
+      left[i]! += Math.SQRT1_2 * v;
+      right[i]! += Math.SQRT1_2 * v;
+    });
+  }
   sample.close();
   return { timestamp, sampleRate: sample.sampleRate, left, right };
 }

@@ -107,6 +107,28 @@ describe('Limiter', () => {
 });
 
 describe('PcmQueue', () => {
+  it('has no gap where sound comes twice and the second time comes late', () => {
+    const queue = new PcmQueue();
+    const chunk = (from: number, to: number) => {
+      const sound = Float32Array.from({ length: to - from }, (_, i) => from + i + 1);
+      return { start: from, left: sound, right: sound };
+    };
+    const heard: number[] = [];
+    const out = new Float32Array(10);
+    for (const [from, to] of [
+      [0, 100],
+      [100, 200],
+      [50, 150],
+    ] as const)
+      queue.push(chunk(from, to));
+    for (let at = 0; at < 300; at += 10) {
+      if (at === 190) queue.push(chunk(150, 300));
+      queue.read(at, out, new Float32Array(10));
+      heard.push(...out);
+    }
+    expect(heard).toEqual(Array.from({ length: 300 }, (_, i) => i + 1));
+  });
+
   const ones = (n: number, v = 1) => new Float32Array(n).fill(v);
 
   it('is silent before the start, in holes and after the end', () => {

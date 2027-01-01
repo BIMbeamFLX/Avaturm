@@ -103,3 +103,36 @@ test.each([1, 2, 3, 4, 5])('a jump back %i blocks before the end plays on', (bef
   for (let block = 0; block < 100; block++) next();
   expect(reports.at(-1)).toMatchObject({ epoch: 2, state: 'playing' });
 });
+
+test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wave', (blocks) => {
+  const processor = new create();
+  const send = (data: ToWorklet) => processor.port.onmessage({ data });
+  const all = Float32Array.from({ length: LENGTH }, (_, i) => sine(i));
+  const open = (epoch: number) => {
+    const feed = {
+      onmessage: (_: { data: Feed }) => {},
+      close() {},
+      postMessage(message: ToFeeder) {
+        if (message.type !== 'start') return;
+        const chunk = { start: 0, left: all, right: all };
+        feed.onmessage({ data: { epoch, index: 0, chunk } });
+      },
+    };
+    send({ type: 'open', speakers: 1, feed: feed as unknown as MessagePort });
+    send({ type: 'seek', epoch, position: 0, offsets: [0], length: LENGTH });
+  };
+  const sound: number[] = [];
+  const next = () => {
+    const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    processor.process([], [[left, right]]);
+    sound.push(...left);
+  };
+  open(1);
+  send({ type: 'play', on: true });
+  while (reports.at(-1)?.state !== 'playing') next();
+  for (let i = 0; i < 20 + blocks; i++) next();
+  open(2);
+  for (let i = 0; i < 200; i++) next();
+  expect(reports.at(-1)).toMatchObject({ epoch: 2, state: 'playing' });
+  expect(largestStep(sound)).toBeLessThan(1.2 * STEP);
+});

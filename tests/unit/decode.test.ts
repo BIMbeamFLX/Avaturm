@@ -1,4 +1,6 @@
 import {
+  AudioSample,
+  AudioSampleSource,
   BufferTarget,
   EncodedAudioPacketSource,
   EncodedPacket,
@@ -17,7 +19,9 @@ let decoders = 0;
 
 /** Counts on from the first packet, whatever the others say, like the decoder of Chromium. */
 class Decoder {
-  static isConfigSupported = async () => ({ supported: true });
+  static isConfigSupported = async ({ codec }: { codec: string }) => ({
+    supported: codec !== 'ac-3',
+  });
   state = 'unconfigured';
   decodeQueueSize = 0;
   ondequeue = () => {};
@@ -128,10 +132,14 @@ async function record({ codec = 'opus', ...rest }: Recording): Promise<Blob> {
 }
 
 /** What is heard from a frame on: the number of the packet every 10 ms, or -1 in silence. */
-async function hear(file: Blob, from = 0): Promise<Map<number, number>> {
+async function hear(
+  file: Blob,
+  from = 0,
+  onloss?: (seconds: number) => void,
+): Promise<Map<number, number>> {
   const heard = new Map<number, number>();
   const track = (await openAudio(file))!;
-  for await (const { start, left } of decodeAudio(track, from)) {
+  for await (const { start, left } of decodeAudio(track, from, onloss)) {
     for (let at = Math.ceil(start / 480) * 480; at < start + left.length; at += 480) {
       heard.set(at / SECOND, Math.round(left[at - start]! * 4096) - 1);
     }
@@ -166,10 +174,75 @@ it('leaves out a damaged packet and nothing else', async () => {
   expect(heard.has(2)).toBe(false);
 });
 
+it('loses little more than what is damaged, and says how much', async () => {
+  let lost = 0;
+  const file = await record({ seconds: 15, damaged: (i) => i >= 100 && i < 360 });
+  const heard = await hear(file, 0, (seconds) => {
+    lost += seconds;
+  });
+  const back = [...heard.keys()].find((t) => t > 2)!;
+  expect(back).toBeGreaterThan(7.19);
+  expect(back).toBeLessThan(8.5);
+  expect(heard.get(back)).toBe(recorded(back));
+  expect(lost).toBeCloseTo(back - 2, 1);
+});
+
 it('soon gives up on sound that is damaged from end to end', async () => {
-  const heard = await hear(await record({ seconds: 60, damaged: () => true }));
+  let lost = 0;
+  const file = await record({ seconds: 60, damaged: () => true });
+  const heard = await hear(file, 0, (seconds) => {
+    lost += seconds;
+  });
   expect(heard.size).toBe(0);
-  expect(decoders).toBeLessThan(20);
+  expect(decoders).toBeLessThan(60);
+  expect(lost).toBeCloseTo(60, 1);
+});
+
+it('finds the sound that can be decoded behind one that cannot', async () => {
+  const target = new BufferTarget();
+  const output = new Output({ format: new MkvOutputFormat(), target });
+  const sources = (['ac3', 'vorbis'] as const).map((codec) => {
+    const source = new EncodedAudioPacketSource(codec);
+    output.addAudioTrack(source);
+    const decoderConfig = {
+      codec: codec === 'ac3' ? 'ac-3' : codec,
+      sampleRate: SECOND,
+      numberOfChannels: 1,
+      description: new Uint8Array(30),
+    };
+    return (i: number) =>
+      source.add(new EncodedPacket(new Uint8Array(3).fill(i), 'key', i / 50, 1 / 50), {
+        decoderConfig,
+      });
+  });
+  await output.start();
+  for (let i = 0; i < 50; i++) for (const add of sources) await add(i);
+  await output.finalize();
+  const track = await openAudio(new Blob([target.buffer!]));
+  expect(await track?.getCodec()).toBe('vorbis');
+});
+
+it.each([3, 4, 6])('hears a voice that is on the last of %i channels', async (channels) => {
+  const target = new BufferTarget();
+  const output = new Output({ format: new MkvOutputFormat(), target });
+  const source = new AudioSampleSource({ codec: 'pcm-s16' });
+  output.addAudioTrack(source);
+  await output.start();
+  const data = new Float32Array(SECOND * channels);
+  for (let i = channels - 1; i < data.length; i += channels) data[i] = 0.5;
+  const sample = new AudioSample({
+    data,
+    format: 'f32',
+    numberOfChannels: channels,
+    sampleRate: SECOND,
+    timestamp: 0,
+  });
+  await source.add(sample);
+  sample.close();
+  await output.finalize();
+  for await (const { left, right } of decodeAudio((await openAudio(new Blob([target.buffer!])))!)) {
+    expect(Math.min(...left, ...right)).toBeGreaterThan(0.3);
+  }
 });
 
 it('reports a file that cannot be read any more', async () => {

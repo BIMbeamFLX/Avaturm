@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { Feed, ToFeeder } from '../../src/audio/messages';
+import type { Feed, FeederNews, ToFeeder } from '../../src/audio/messages';
 import { PcmQueue } from '../../src/audio/pcm-queue';
 import type { PcmChunk } from '../../src/audio/timeline';
 
@@ -12,11 +12,22 @@ const sound = (n: number, side: 1 | -1) =>
   (n >= HOLE[0] && n < HOLE[1]) || n >= END ? 0 : (side * (1 + (n % 30011))) / 32768;
 
 let decoded = 0;
+let searches = 0;
+/** The disk with the file is gone. */
+let away = false;
+const read = () => {
+  if (away) throw new DOMException('', 'NotReadableError');
+};
 vi.mock('../../src/audio/decode', () => ({
-  openAudio: async () => ({}),
+  openAudio: async () => {
+    read();
+    return {};
+  },
   async *decodeAudio(_: unknown, from: number): AsyncGenerator<PcmChunk> {
+    searches++;
     for (let start = from - (from % 960); start < END; start += 960) {
       if (start >= HOLE[0] && start < HOLE[1]) continue;
+      read();
       decoded = Math.max(decoded, start + 960);
       const side = (s: 1 | -1) => Float32Array.from({ length: 960 }, (_, i) => sound(start + i, s));
       yield { start, left: side(1), right: side(-1) };
@@ -24,7 +35,11 @@ vi.mock('../../src/audio/decode', () => ({
   },
 }));
 
-const scope = { onmessage: async (_: { data: unknown }) => {}, postMessage: () => {} };
+const news: FeederNews[] = [];
+const scope = {
+  onmessage: async (_: { data: unknown }) => {},
+  postMessage: (message: FeederNews) => void news.push(message),
+};
 vi.stubGlobal('self', scope);
 await import('../../src/audio/feed-worker');
 
@@ -37,6 +52,8 @@ beforeEach(async () => {
   worklet = port1;
   queue = new PcmQueue();
   decoded = 0;
+  searches = 0;
+  news.length = 0;
   worklet.onmessage = ({ data }: MessageEvent<Feed>) => {
     if (data.epoch !== epoch) return;
     if (data.chunk) queue.push(data.chunk);
@@ -76,4 +93,28 @@ it('keeps only a few seconds of a long file in memory', async () => {
   await firstWrong(0, 12800);
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(decoded).toBeLessThan(3 * SECOND);
+});
+
+it('searches for the last place only while the playhead is dragged', async () => {
+  for (let i = 1; i <= 30; i++) tell({ type: 'start', epoch: ++epoch, at: [i * 9600] });
+  expect(await firstWrong(8 * SECOND, SECOND)).toBe(-1);
+  expect(searches).toBeLessThan(4);
+});
+
+it('brings a voice back when its file can be read again', async () => {
+  await firstWrong(0, 12800);
+  away = true;
+  // It is silent, so the others can go on.
+  await vi.waitUntil(() => queue.has(END));
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  away = false;
+  const at = 10 * SECOND;
+  tell({ type: 'progress', at: [at] });
+  const [left, right] = [new Float32Array(128), new Float32Array(128)];
+  await vi.waitUntil(() => {
+    queue.read(at + 9600, left, right);
+    return left[0] !== 0;
+  }, 3000);
+  expect([...left]).toEqual(Array.from(left, (_, i) => Math.fround(sound(at + 9600 + i, 1))));
+  expect(news).toEqual([{ type: 'open' }, { type: 'gone', index: 0 }]);
 });
