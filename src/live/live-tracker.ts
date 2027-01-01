@@ -92,7 +92,7 @@ export class LiveTracker {
       this.watch();
       this.pictures++;
       this.waiting?.picture.close();
-      const picture = new VideoFrame(this.video, { timestamp: Math.round(now * 1000) });
+      const picture = new VideoFrame(this.video);
       this.waiting = { picture, t: now / 1000, taken: captureTime ?? now };
       this.look();
     });

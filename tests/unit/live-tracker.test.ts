@@ -54,10 +54,7 @@ class FakeVideo {
 let taken: FakePicture[];
 class FakePicture {
   closed = false;
-  constructor(
-    readonly source: unknown,
-    readonly init: { timestamp: number },
-  ) {
+  constructor() {
     taken.push(this);
   }
   close() {
@@ -142,6 +139,11 @@ describe('LiveTracker', () => {
     vi.advanceTimersByTime(1000);
     expect(FakeWorker.all).toHaveLength(2);
     expect(tracker.loaded).toBe(true);
+    // The new one gets nothing before it is ready, either.
+    video.show(2000);
+    expect(worker().looked).toEqual([]);
+    ready();
+    expect(worker().looked).toEqual([2]);
   });
 
   it('says when the browser got the picture, if the browser tells it', () => {
@@ -180,11 +182,16 @@ describe('LiveTracker', () => {
     vi.advanceTimersByTime(1);
     expect(FakeWorker.all).toHaveLength(2);
 
+    // To be loaded is not enough. Some fail with every picture.
+    ready();
     worker().onerror?.({});
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(1999);
+    expect(FakeWorker.all).toHaveLength(2);
+    vi.advanceTimersByTime(1);
     expect(FakeWorker.all).toHaveLength(3);
     expect(failed).toEqual([]);
 
+    ready();
     worker().say({ type: 'error', message: 'No.' });
     expect(failed).toEqual(['No.']);
     vi.advanceTimersByTime(60_000);

@@ -18,13 +18,15 @@ const FACE = {
 const NOBODY = { faceLandmarks: [], faceBlendshapes: [], facialTransformationMatrixes: [] };
 let sight: object = FACE;
 let blind = false;
+let runsOn = '';
 /** What the tracker was given: the size of the picture and its time in milliseconds. */
 const looked: [number, number, number][] = [];
 
 vi.mock('../../src/track/tracker', async (original) => ({
   ...(await original<object>()),
-  createTracker: async (modelUrl: string) => {
+  createTracker: async (modelUrl: string, delegate: string) => {
     if (modelUrl === 'missing') throw new Error('No model.');
+    runsOn = delegate;
     return {
       landmarker: {
         detectForVideo({ width, height }: { width: number; height: number }, ms: number) {
@@ -73,7 +75,8 @@ describe('live worker', () => {
   });
 
   it('says when it is ready, and why it is not', async () => {
-    await worker.onmessage({ data: { type: 'start', modelUrl: 'model', delegate: 'CPU' } });
+    await worker.onmessage({ data: { type: 'start', modelUrl: 'model', delegate: 'GPU' } });
+    expect(runsOn).toBe('GPU');
     await worker.onmessage({ data: { type: 'start', modelUrl: 'missing', delegate: 'CPU' } });
     expect(said).toEqual([
       { type: 'ready', lines: expect.any(Uint16Array) },

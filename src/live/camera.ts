@@ -1,11 +1,6 @@
 /** Large enough to look good on the page. The tracker gets by with less. */
 const PICTURE = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 
-export interface Device {
-  id: string;
-  name: string;
-}
-
 /** Switch a webcam on. The browser asks for permission first. Without an id, it chooses one. */
 export function openCamera(id = ''): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
@@ -14,7 +9,7 @@ export function openCamera(id = ''): Promise<MediaStream> {
 }
 
 /** All webcams. They have names as soon as the browser has permission. */
-export async function listCameras(): Promise<Device[]> {
+export async function listCameras(): Promise<{ id: string; name: string }[]> {
   const devices = await navigator.mediaDevices.enumerateDevices();
   return devices
     .filter(({ kind }) => kind === 'videoinput')

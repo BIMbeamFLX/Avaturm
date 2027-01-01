@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cameraProblem, listCameras, openCamera } from '../../src/live/camera';
 
@@ -37,15 +38,20 @@ describe('openCamera', () => {
 });
 
 describe('cameraProblem', () => {
-  it.each([
-    ['NotAllowedError', /^The browser may not use the webcam\. Allow it /],
-    ['NotFoundError', /^The browser finds no webcam\. Plug one in /],
-    ['OverconstrainedError', /^This webcam is gone\./],
-    ['NotReadableError', /^The webcam does not start\. Close other programs /],
-    ['AbortError', /^The webcam does not start\. Close other programs /],
-    ['TypeError', /^The webcam does not start\.$/],
-  ])('knows what to do about %s', (name, text) => {
-    expect(cameraProblem(Object.assign(new Error('Something in English'), { name }))).toMatch(text);
+  const textFor = (name: string) => cameraProblem(Object.assign(new Error('In English'), { name }));
+  const spec = readFileSync('docs/live-mode.md', 'utf8');
+  const rows = [...spec.matchAll(/\| (`\w+Error`.*?) \| `(.+)` \|/g)];
+  const texts = rows.flatMap(([, names, text]) =>
+    names!.match(/\w+Error/g)!.map((name): [string, string] => [name, text!]),
+  );
+
+  it.each(texts)('says about %s what the spec says', (name, text) => {
+    expect(textFor(name)).toBe(text);
+  });
+
+  it('does not guess', () => {
+    expect(texts).toHaveLength(5);
+    expect(textFor('TypeError')).toBe('The webcam does not start.');
   });
 });
 
