@@ -13,8 +13,13 @@ export class AvatarError extends Error {
   }
 }
 
+/** What the check says when the face stays while the head turns. */
+export const LOOSE_FACE = `No mesh with shapes follows the bone ${HEAD_BONE}.`;
+
 /** The parts of a glTF file that the check reads. */
 export interface Gltf {
+  scene?: number;
+  scenes?: { nodes?: number[] }[];
   nodes?: { name?: string; mesh?: number; skin?: number; children?: number[] }[];
   skins?: { joints: number[] }[];
   meshes?: {
@@ -58,10 +63,20 @@ export function shapeNames(mesh: NonNullable<Gltf['meshes']>[number]): string[] 
 
 const bonesOf = ({ skins = [] }: Gltf) => skins.flatMap(({ joints }) => joints);
 
-/** Whether a mesh with shapes turns with the head: it hangs on it, or a skin ties it there. */
-function faceFollows({ nodes = [], skins = [], meshes = [] }: Gltf, head: number): boolean {
-  const below = (i: number): number[] => [i, ...(nodes[i]?.children ?? []).flatMap(below)];
-  const carried = new Set(below(head));
+/** A node and everything that hangs on it, from the outside to the inside. */
+const branch = (file: Gltf, i: number): number[] => [
+  i,
+  ...(file.nodes?.[i]?.children ?? []).flatMap((child) => branch(file, child)),
+];
+
+/** The nodes of the scene that is shown. Blender writes all scenes of a file. */
+const shownNodes = (file: Gltf) =>
+  (file.scenes?.[file.scene ?? 0]?.nodes ?? []).flatMap((i) => branch(file, i));
+
+/** Whether a mesh with shapes turns with the head: it hangs on it, or a skin knows the bone. */
+function faceFollows(file: Gltf, head: number): boolean {
+  const { nodes = [], skins = [], meshes = [] } = file;
+  const carried = new Set(branch(file, head));
   return nodes.some(
     ({ mesh, skin }, i) =>
       mesh !== undefined &&
@@ -71,13 +86,21 @@ function faceFollows({ nodes = [], skins = [], meshes = [] }: Gltf, head: number
 }
 
 /**
- * The node that turns the head. Armatures and meshes are often called like the bone. They count
- * only if there is no such bone and they carry the face.
+ * The node that turns the head. Armatures and meshes are often called like the bone, and a file may
+ * hold a second figure. So the bone that the face follows comes first. Without a skin, nothing says
+ * what is a bone: it is the innermost node that carries the face and is no mesh itself.
  */
 export function findHead(file: Gltf): number {
-  const bones = bonesOf(file);
-  const named = (file.nodes ?? []).flatMap(({ name }, i) => (name === HEAD_BONE ? [i] : []));
-  return named.find((i) => bones.includes(i)) ?? named.find((i) => faceFollows(file, i)) ?? -1;
+  const named = shownNodes(file).filter((i) => file.nodes![i]!.name === HEAD_BONE);
+  const bones = named.filter((i) => bonesOf(file).includes(i));
+  const carriers = named.filter((i) => faceFollows(file, i));
+  return (
+    bones.find((i) => carriers.includes(i)) ??
+    bones[0] ??
+    carriers.findLast((i) => file.nodes![i]!.mesh === undefined) ??
+    carriers[0] ??
+    -1
+  );
 }
 
 /** Everything that keeps a file from being an avatar, in words for whoever built it. */
@@ -99,7 +122,7 @@ export function checkAvatar(file: Gltf): string[] {
     problems.push(`The bone ${missing(HEAD_BONE, all)} is missing.`);
   }
 
-  const meshes = file.meshes ?? [];
+  const meshes = shownNodes(file).flatMap((i) => file.meshes?.[file.nodes![i]!.mesh ?? -1] ?? []);
   const names = [...new Set(meshes.flatMap(shapeNames))];
   const gaps = BLENDSHAPE_NAMES.filter((name) => !names.includes(name));
   if (gaps.length === BLENDSHAPE_NAMES.length) {
@@ -112,9 +135,7 @@ export function checkAvatar(file: Gltf): string[] {
         : `${gaps.length} shapes are missing: ${list}.`,
     );
   }
-  if (head >= 0 && names.length && !faceFollows(file, head)) {
-    problems.push(`No mesh with shapes follows the bone ${HEAD_BONE}.`);
-  }
+  if (head >= 0 && names.length && !faceFollows(file, head)) problems.push(LOOSE_FACE);
   return problems;
 }
 

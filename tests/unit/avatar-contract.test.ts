@@ -101,20 +101,54 @@ test('a face that does not turn with the head is noticed', () => {
   expect(problems(skinned(['Body', 'Head']))).toEqual([]);
 });
 
-test('the head is the bone, not an object with the same name', () => {
-  const armature = (bone: string): Gltf => ({
-    nodes: [{ name: 'Head', children: [1, 2] }, { name: bone }, { name: 'Face', mesh: 0, skin: 0 }],
-    skins: [{ joints: [1] }],
-    meshes: [
-      { primitives: [{ targets: [{ POSITION: 0 }] }], extras: { targetNames: ['jawOpen'] } },
-    ],
+describe('the head is the bone that turns the face', () => {
+  const scenes = [{ nodes: [0] }];
+  const meshes = [
+    { primitives: [{ targets: [{ POSITION: 0 }] }], extras: { targetNames: ['jawOpen'] } },
+  ];
+
+  test('and not an object with the same name', () => {
+    const armature = (bone: string): Gltf => ({
+      scenes,
+      nodes: [{ name: 'Head', children: [1, 2] }, { name: bone }, { mesh: 0, skin: 0 }],
+      skins: [{ joints: [1] }],
+      meshes,
+    });
+    expect(findHead(armature('Head'))).toBe(1);
+    expect(findHead(armature('head'))).toBe(-1);
+    expect(checkAvatar(armature('head'))[0]).toBe('The bone Head (the file has head) is missing.');
   });
-  expect(findHead(armature('Head'))).toBe(1);
-  expect(findHead(armature('head'))).toBe(-1);
-  expect(checkAvatar(armature('head'))[0]).toBe('The bone Head (the file has head) is missing.');
-  // Without bones, an object that carries the face will do.
-  const { nodes, meshes } = armature('Neck');
-  expect(findHead({ nodes: nodes!.map(({ skin: _, ...node }) => node), meshes })).toBe(0);
+
+  test('and not the face itself, in a file without a skin', () => {
+    // Blender numbers children before their parents.
+    const nodes = [
+      { name: 'Head', children: [2] },
+      { name: 'Head', mesh: 0 },
+      { name: 'Head', children: [1, 3] },
+      { name: 'Hair', mesh: 1 },
+    ];
+    expect(findHead({ scenes, nodes, meshes })).toBe(2);
+    // Without any bone, an object that carries the face will do.
+    expect(findHead({ scenes, nodes: [{ name: 'Head', mesh: 0 }], meshes })).toBe(0);
+  });
+
+  test('and not the one of a second figure, or of another scene', () => {
+    const nodes = [
+      { name: 'Mannequin', children: [1] },
+      { name: 'Head' },
+      { name: 'Anna', children: [3, 4] },
+      { name: 'Head' },
+      { mesh: 0, skin: 1 },
+    ];
+    const skins = [{ joints: [1] }, { joints: [3] }];
+    expect(findHead({ scenes: [{ nodes: [0, 2] }], nodes, skins, meshes })).toBe(3);
+    const two = { scenes: [{ nodes: [2] }, { nodes: [0] }], nodes, skins, meshes };
+    expect(findHead(two)).toBe(3);
+    expect(findHead({ ...two, scene: 1 })).toBe(1);
+    expect(checkAvatar({ ...two, scene: 1 })).toEqual([
+      'It has no shape with a name of the contract.',
+    ]);
+  });
 });
 
 test.each([
