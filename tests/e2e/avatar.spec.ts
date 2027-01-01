@@ -221,6 +221,43 @@ test('a file that does not fit is refused, and the avatar stays', async ({ page 
   expect((await look(page, { jawOpen: 1 })).changed).toBeGreaterThan(5);
 });
 
+test('the textures inside a file are shown', async ({ page }) => {
+  const errors = await openStage(page);
+  // One blue point as PNG, on the skin.
+  const blue = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  const textured = editGlb(
+    await readFile('public/models/test-avatar.glb'),
+    (gltf, at) => {
+      const views = (gltf as { bufferViews: object[] }).bufferViews;
+      const skin = (gltf as { materials: { name: string; pbrMetallicRoughness: object }[] }).materials[0]!;
+      Object.assign(gltf, {
+        images: [{ bufferView: views.length, mimeType: 'image/png' }],
+        textures: [{ source: 0 }],
+      });
+      views.push({ buffer: 0, byteOffset: at, byteLength: blue.length });
+      Object.assign(skin.pbrMetallicRoughness, { baseColorTexture: { index: 0 } });
+      gltf.buffers = [{ byteLength: at + blue.length } as object];
+    },
+    blue,
+  );
+  await page.route('**/textured.glb', (route) => route.fulfill({ body: Buffer.from(textured) }));
+  const middle = await page.evaluate(async () => {
+    const { avatar, canvas } = window.stage;
+    await avatar.load('/textured.glb');
+    avatar.draw(performance.now() + 5000);
+    const copy = new OffscreenCanvas(300, 300).getContext('2d')!;
+    copy.drawImage(canvas, 0, 0, 300, 300);
+    // The forehead.
+    return [...copy.getImageData(150, 85, 1, 1).data];
+  });
+  expect(middle[2]).toBeGreaterThan(100);
+  expect(middle[0]).toBeLessThan(middle[2]! / 2);
+  expect(errors).toEqual([]);
+});
+
 test('a closed avatar leaves a canvas that can be used again', async ({ page }) => {
   const errors = await openStage(page);
   await page.evaluate(async () => {

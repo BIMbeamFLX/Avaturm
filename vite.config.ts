@@ -7,7 +7,8 @@ export const csp = (dev: boolean) =>
     "script-src 'self' 'wasm-unsafe-eval'",
     // Mediabunny merges transparency in a worker made from a blob. This policy covers it, too.
     "worker-src 'self' blob:",
-    `connect-src 'self'${dev ? ' ws://localhost:*' : ''}`,
+    // three.js reads the textures inside an avatar as blobs.
+    `connect-src 'self' blob:${dev ? ' ws://localhost:*' : ''}`,
     "img-src 'self'",
     "font-src 'self'",
     `style-src 'self'${dev ? " 'unsafe-inline'" : ''}`,

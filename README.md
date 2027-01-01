@@ -116,7 +116,7 @@ Workers do not inherit the policy of the page, so let the server send this heade
 `npm run dev` and `npm run preview` do so already.
 
 ```
-Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self'; font-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self'; font-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'
 ```
 
 Keep footage in `input/`, tracks in `tracks/` and exports in `output/`. Git ignores all three, and
