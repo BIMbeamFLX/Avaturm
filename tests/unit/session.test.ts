@@ -245,6 +245,13 @@ describe('two speakers', () => {
     expect([first, second].map((s) => session.isUnsaved(s))).toEqual([true, false]);
   });
 
+  it('does not warn for the start of a video without sound, which no export needs', () => {
+    for (const s of [first, second]) set(s, { step: 'done', saved: true });
+    Object.assign(first, { hasSound: false });
+    session.setOffset(first, 2);
+    expect(session.unsaved).toBe(false);
+  });
+
   it('says whom an export leaves out', async () => {
     Object.assign(second, { name: 'Jonas' });
     session.setSolo(first, true);

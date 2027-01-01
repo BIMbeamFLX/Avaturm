@@ -83,9 +83,9 @@ export class Session {
     return this.abort !== null || this.speakers.some((s) => this.isUnsaved(s));
   }
 
-  /** There is work on this speaker that would be lost with them. */
-  isUnsaved({ tracking: { saved, step }, edited }: Speaker): boolean {
-    return edited || (!saved && (step === 'running' || step === 'done'));
+  /** There is work on this speaker that would be lost with them. Only what is heard is exported. */
+  isUnsaved({ tracking: { saved, step }, edited, hasSound }: Speaker): boolean {
+    return (edited && hasSound) || (!saved && (step === 'running' || step === 'done'));
   }
 
   isHeard(speaker: Speaker): boolean {
