@@ -14,8 +14,8 @@ const CODECS = {
 export type VideoKind = keyof typeof CODECS;
 
 /**
- * How the pictures are encoded. Firefox needs 2.5 times as long without `realtime`. Chromium does
- * not, and this mode allows a browser to leave out pictures. Firefox does not do so.
+ * How the pictures are encoded. `realtime` allows a browser to leave out pictures, so only Firefox
+ * gets it: it is 2.5 times as fast with it, and has left out none so far.
  */
 export const videoConfig = (kind: VideoKind) => ({
   codec: CODECS[kind].video,

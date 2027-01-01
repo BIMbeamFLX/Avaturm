@@ -48,9 +48,9 @@ export function fileName(title: string, ending: string): string {
 }
 
 /**
- * Make one file of the episode. Chromium asks where to put it and writes straight to that place.
- * Firefox writes to its private storage and hands over the finished file as a download. Returns
- * true when a copy stays there: nobody tells when the browser has read it.
+ * Make one file of the episode. Chromium asks where to put it, writes beside that place and puts the
+ * file there at the end. Firefox writes to its private storage and hands over the finished file as a
+ * download. Returns true when a copy stays there: nobody tells when the browser has read it.
  * Must start with a click. Rejects with an AbortError when the dialog or the export is cancelled.
  */
 export async function exportEpisode(

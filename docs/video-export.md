@@ -36,7 +36,8 @@ press.
 
 - **V1** `Export video` must be the main button at the top, `Export audio` a plain one beside it.
   Disabled, it must look like the other disabled buttons. *The button for the tracks says how far the
-  trackers are. One that has failed does not hold the video up: its avatar is at rest.*
+  trackers are. One that has failed does not hold the video up: its avatar is at rest where nothing was
+  tracked.*
 - **V2** One click must be enough, without any setting. Chromium asks for the place, Firefox downloads.
 - **V3** A click on `Cancel` must end the export. The second click of a double click must not.
 - **V4** All speakers on the table must be seen. Those that the audio export takes must be heard. If one
@@ -60,13 +61,14 @@ press.
 - **V7** What the browser can encode must be asked before the dialog opens, for the real size and rate,
   with `canEncodeVideo` and `canEncodeAudio` of Mediabunny. `.mp4` is offered as the second kind in the
   dialog, and only if H.264 and AAC both work. *AAC is missing in Firefox and in Chromium on Linux. Both
-  functions ask `isConfigSupported`. In Firefox a yes is not reliable, so they encode a picture there.*
+  functions ask `isConfigSupported`. In Firefox a yes for pictures is not reliable, so `canEncodeVideo`
+  encodes one there.*
 - **V8** The ending of the chosen name decides, in small or capital letters: `.mp4` gives an MP4,
   everything else a WebM. Where V7 finds no MP4, a name that ends in `.mp4` starts nothing. *The dialog
   of Chromium on Linux takes every name.*
 - **V9** Pictures get 4 Mbit/s, variable, the sound 192 kbit/s: at most about 1.9 GB per hour. *In a
-  test scene in Chromium that was 45 dB from the best picture with VP9 and 43 dB with H.264. Asking for
-  a quality instead has no effect in Firefox, though it says that it can.*
+  test scene in Chromium, the PSNR against a nearly lossless video was 45 dB with VP9 and 43 dB with
+  H.264. Asking for a quality instead has no effect in Firefox, though it says that it can.*
 - **V10** `latencyMode` must be `quality`, in Firefox `realtime`. *Only `realtime` allows a browser to
   leave out pictures. Firefox is 2.5 times as fast with it and has left out none so far. Chromium is not
   faster.*
@@ -104,8 +106,10 @@ press.
 - **V18** While it runs, the page must hold a Web Lock, play a constant that nobody hears and, as long
   as it is in sight, hold a wake lock for the screen. *Edge stops a page that has been out of sight for
   15 minutes, with its workers, and Chrome with Energy Saver after five, unless it holds a lock.
-  Chromium on Windows gives a page out of sight the lowest priority, unless it plays something. Windows
-  goes to sleep after minutes without a key or the mouse, however busy it is.*
+  Chromium on Windows gives a page out of sight the lowest priority, unless it plays something: that
+  counts from -72 dB on, and the constant has -66 dB. Windows goes to sleep after minutes without a key
+  or the mouse, however busy it is. Both browsers keep it awake for a page that plays, and the wake lock
+  does so where there is nothing to play on.*
 - **V19** The worker must get the tracks without the outlines of the faces. *They are more than the
   rest, which is 8 MB per speaker and hour.*
 - **V20** Sound and pictures must be handed over in turns, one second each, and every step awaited. *The
@@ -119,10 +123,11 @@ press.
   there at the end. Firefox writes to its private storage, hands the file over as a download and deletes
   its copy the next time the app is opened. The messages are `The video is saved.` and `The video is
   saved. A copy stays in this browser until you open Avaturm again.`
-- **V23** Cancel and every failure must end the worker without closing the file, and remove the empty
-  one that is left. *To close it is to put a piece in the chosen place. Mediabunny closes what it was
-  given, also when the last step has failed: so it gets a stream of its own.* Whoever chooses a file
-  that was there before loses it, because Chromium empties it at once. Its dialog asks.
+- **V23** Cancel and every failure must end the worker without closing the file. The empty one that is
+  left must go at once, in the private storage of Firefox with the next visit. *To close it is to put a
+  piece in the chosen place. Mediabunny closes what it was given, also when the last step has failed: so
+  it gets a stream of its own.* Whoever chooses a file that was there before loses it, because Chromium
+  empties it at once. Its dialog asks.
 - **V24** Whether the file can be put in the chosen place must be tried before the work starts. *Windows
   does not let Chromium replace a video that is still open in VLC. That would come out at the end.*
 - **V25** While an export runs, closing the page must ask first.
@@ -153,7 +158,7 @@ Speed and memory follow with the finished export.
 
 Chromium writes the colours as they are. Firefox converts them with the matrix of BT.601 and labels them
 BT.709: the colours of the speakers come out up to 12 of 255 steps different, and pure red gets 26 of
-green. Doing it ourselves would take 45 lines and no time off.
+green. Converting them ourselves would take 45 lines and make the export no faster.
 
 ## How each requirement is checked
 
