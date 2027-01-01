@@ -122,7 +122,7 @@ These steps are tested with Blender 5.1.
        face.shape_key_add(name="Basis")
    for name in NAMES:
        if name not in face.data.shape_keys.key_blocks:
-           face.shape_key_add(name=name, from_mix=False)
+           face.shape_key_add(name=name, from_mix=False).value = 0
    ```
 
 5. Give eyeballs, lower teeth and tongue the shape keys that move them, with the same names.
@@ -140,11 +140,11 @@ the button.
 
 | Message | What to do |
 |---|---|
-| The bone Head is missing. | Rename the bone, not the object or the armature. |
+| The bone Head is missing. | Rename the bone, not the object or the armature. With several scenes, open the one with the figure before you export. |
 | The shape … is missing. | Add it, if need be without any movement. Muted shape keys are not exported. |
 | It has no shape with a name of the contract. | Turn *Apply Modifiers* off. It drops the shape keys of every object that has more modifiers than the armature. |
 | … (the file has …) | There is a similar name. Rename it. |
-| No mesh with shapes follows the bone Head. | The face needs the armature modifier and the vertex group `Head`. |
+| No mesh with shapes follows the bone Head. | The face needs the armature modifier, and its vertices weight in the group `Head`. |
 | It is compressed with … | Turn *Compression* off. |
 | Parts of it are in other files. | Choose the format glTF Binary (.glb). |
 | It is not a GLB file. The end of the file is missing. The file is damaged. | Export or copy it again. |
