@@ -14,7 +14,8 @@ let stopCurrent = () => {};
 self.onmessage = async ({ data }: MessageEvent<OpenFiles>) => {
   stopCurrent();
   const { files, port } = data;
-  const tracks = await Promise.all(files.map(openAudio));
+  // A file that has gone since it was added is silent.
+  const tracks = await Promise.all(files.map((file) => openAudio(file).catch(() => null)));
   stopCurrent = serve(tracks, port);
   self.postMessage('ready');
 };
