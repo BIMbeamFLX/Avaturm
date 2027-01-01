@@ -76,6 +76,32 @@ describe('placeOnTimeline', () => {
     expect(y.slice(52800)).toEqual(x.slice(4800));
   });
 
+  it('tells a lost packet from a late timestamp', async () => {
+    const x = noise(96000);
+    const ms = (i: number) => Math.round((i / SAMPLE_RATE) * 1000) / 1000;
+    const lost = (i: number) => ms(i < 48000 ? i : i + FRAMES);
+    const y = join(await collect(placeOnTimeline(cut(x, lost))));
+    expect(y.slice(0, 48000)).toEqual(x.slice(0, 48000));
+    expect(y.slice(48000 + FRAMES)).toEqual(x.slice(48000));
+    const late = (i: number) => ms(i) + (i === 48000 ? 0.06 : 0);
+    expect(join(await collect(placeOnTimeline(cut(x, late))))).toEqual(x);
+  });
+
+  it('makes no holes out of restless timestamps', async () => {
+    const jitter = noise(1000, 0.015, 3);
+    const stamp = (i: number) => i / SAMPLE_RATE + jitter[i / FRAMES]!;
+    const chunks = await collect(placeOnTimeline(cut(noise(1000 * FRAMES), stamp)));
+    for (let i = 1; i < chunks.length; i++) expect(chunks[i]!.start).toBe(end(chunks[i - 1]!));
+  });
+
+  it('corrects a voice that is on one side only without clicks', async () => {
+    const x = sine(200, 20 * SAMPLE_RATE, 0.4);
+    const stamp = (i: number) => (i / SAMPLE_RATE) * 1.001;
+    const chunks = await collect(placeOnTimeline(cut(new Float32Array(x.length), stamp, x)));
+    expect(end(chunks.at(-1)!)).toBeGreaterThan(x.length + 600);
+    expect(steepest(join(chunks, 'right'))).toBeLessThan(1.5 * steepest(x));
+  });
+
   it.each([500, -500])('follows a sound card that is off by %i ppm', async (ppm) => {
     // A minute of a tone with jittering timestamps. Without correction: 30 ms off at the end.
     const x = sine(200, 60 * SAMPLE_RATE, 0.4);

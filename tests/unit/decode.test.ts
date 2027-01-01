@@ -1,0 +1,198 @@
+import {
+  BufferTarget,
+  EncodedAudioPacketSource,
+  EncodedPacket,
+  MkvOutputFormat,
+  Output,
+} from 'mediabunny';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { decodeAudio, openAudio } from '../../src/audio/decode';
+
+const SECOND = 48000;
+/** Frames per packet: 20 ms. */
+const SIZE = 960;
+const BROKEN = 0xffff;
+
+let decoders = 0;
+
+/** Counts on from the first packet, whatever the others say, like the decoder of Chromium. */
+class Decoder {
+  static isConfigSupported = async () => ({ supported: true });
+  state = 'unconfigured';
+  decodeQueueSize = 0;
+  ondequeue = () => {};
+  private toSkip = 0;
+  private work: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly init: { output: (data: object) => void; error: (e: Error) => void },
+  ) {
+    decoders++;
+  }
+
+  configure({ codec, description }: { codec: string; description: Uint8Array }) {
+    this.state = 'configured';
+    this.toSkip = codec === 'opus' ? description[10]! + 256 * description[11]! : SIZE;
+  }
+
+  decode({ data }: { data: Uint8Array }) {
+    if (this.state !== 'configured') throw new DOMException('', 'InvalidStateError');
+    this.decodeQueueSize++;
+    this.work = this.work.then(() => {
+      if (this.state !== 'configured') return;
+      this.decodeQueueSize--;
+      this.ondequeue();
+      const number = 256 * data[1]! + data[2]!;
+      if (number === BROKEN) {
+        this.state = 'closed';
+        this.init.error(new DOMException('Decoding error.', 'EncodingError'));
+        return;
+      }
+      const skipped = Math.min(SIZE, this.toSkip);
+      this.toSkip -= skipped;
+      if (skipped === SIZE) return;
+      // Every packet sounds like its own number.
+      this.init.output({
+        data: new Float32Array(SIZE - skipped).fill((number + 1) / 4096),
+        format: 'f32-planar',
+        numberOfChannels: 1,
+        sampleRate: SECOND,
+        timestamp: 0,
+      });
+    });
+  }
+
+  flush() {
+    return this.work.then(() => {
+      if (this.state === 'closed') throw new DOMException('', 'EncodingError');
+    });
+  }
+
+  close() {
+    this.state = 'closed';
+  }
+}
+
+vi.stubGlobal('AudioDecoder', Decoder);
+vi.stubGlobal(
+  'EncodedAudioChunk',
+  class {
+    data: Uint8Array;
+    constructor(init: { data: Uint8Array }) {
+      this.data = init.data.slice();
+    }
+  },
+);
+
+beforeEach(() => {
+  decoders = 0;
+});
+
+interface Recording {
+  codec?: 'opus' | 'vorbis';
+  seconds?: number;
+  preSkip?: number;
+  /** Seconds in which packets were lost. */
+  hole?: [number, number];
+  damaged?: (packet: number) => boolean;
+  /** Bytes per packet. */
+  weight?: number;
+}
+
+async function record({ codec = 'opus', ...rest }: Recording): Promise<Blob> {
+  const { seconds = 6, preSkip = 312, hole = [0, 0], damaged = () => false, weight = 3 } = rest;
+  const target = new BufferTarget();
+  const output = new Output({ format: new MkvOutputFormat(), target });
+  const source = new EncodedAudioPacketSource(codec);
+  output.addAudioTrack(source);
+  await output.start();
+  const opusHead = new Uint8Array(19);
+  opusHead.set(new TextEncoder().encode('OpusHead'));
+  opusHead.set([1, 1, preSkip % 256, Math.floor(preSkip / 256), 0x80, 0xbb], 8);
+  const decoderConfig = {
+    codec,
+    sampleRate: SECOND,
+    numberOfChannels: 1,
+    description: codec === 'opus' ? opusHead : new Uint8Array(30),
+  };
+  for (let i = 0; i < (seconds * SECOND) / SIZE; i++) {
+    const t = (i * SIZE - (codec === 'opus' ? preSkip : 0)) / SECOND;
+    if (t >= hole[0] && t < hole[1]) continue;
+    const number = damaged(i) ? BROKEN : i;
+    const data = new Uint8Array(weight);
+    data.set([0xf8, number >> 8, number % 256]);
+    await source.add(new EncodedPacket(data, 'key', t, SIZE / SECOND), { decoderConfig });
+  }
+  await output.finalize();
+  return new Blob([target.buffer!]);
+}
+
+/** What is heard from a frame on: the number of the packet every 10 ms, or -1 in silence. */
+async function hear(file: Blob, from = 0): Promise<Map<number, number>> {
+  const heard = new Map<number, number>();
+  const track = (await openAudio(file))!;
+  for await (const { start, left } of decodeAudio(track, from)) {
+    for (let at = Math.ceil(start / 480) * 480; at < start + left.length; at += 480) {
+      heard.set(at / SECOND, Math.round(left[at - start]! * 4096) - 1);
+    }
+  }
+  return heard;
+}
+
+/** The packet that was recorded at a moment. Times in the file are whole milliseconds. */
+const recorded = (t: number, preSkip = 312) => Math.floor((t * SECOND + preSkip) / SIZE);
+
+it('puts sound where its packets say, across a hole', async () => {
+  const heard = await hear(await record({ hole: [2, 3] }));
+  for (const t of [0, 0.5, 1.9, 3.05, 3.5, 5.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+  expect(heard.has(2.5)).toBe(false);
+});
+
+it('puts sound in its place after a jump to the far side of a hole', async () => {
+  const heard = await hear(await record({ hole: [2, 3] }), 3.1 * SECOND);
+  for (const t of [3.1, 3.5, 5.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+});
+
+it('knows what decoders keep to themselves at the start', async () => {
+  const late = await hear(await record({ preSkip: 3840 }));
+  for (const t of [0, 0.5, 5.5]) expect(late.get(t), `${t} s`).toBe(recorded(t, 3840));
+  const vorbis = await hear(await record({ codec: 'vorbis' }));
+  for (const t of [0.03, 0.5, 5.5]) expect(vorbis.get(t), `${t} s`).toBe(recorded(t, 0));
+});
+
+it('leaves out a damaged packet and nothing else', async () => {
+  const heard = await hear(await record({ damaged: (i) => i === 100 }));
+  for (const t of [1.9, 1.98, 2.02, 2.1, 5.9]) expect(heard.get(t), `${t} s`).toBe(recorded(t));
+  expect(heard.has(2)).toBe(false);
+});
+
+it('soon gives up on sound that is damaged from end to end', async () => {
+  const heard = await hear(await record({ seconds: 60, damaged: () => true }));
+  expect(heard.size).toBe(0);
+  expect(decoders).toBeLessThan(20);
+});
+
+it('reports a file that cannot be read any more', async () => {
+  // Larger than what is kept in memory once it has been read.
+  const file = await record({ weight: 1e5 });
+  const slice = file.slice.bind(file);
+  let gone = false;
+  file.slice = (from = 0) => {
+    const part = slice(from);
+    part.stream = () =>
+      new ReadableStream({
+        async pull(controller) {
+          if (gone) throw new DOMException('The file has changed.', 'NotReadableError');
+          controller.enqueue(await slice(from, from + 65536).bytes());
+          from += 65536;
+        },
+      });
+    return part;
+  };
+  const track = (await openAudio(file))!;
+  gone = true;
+  const read = async () => {
+    for await (const _ of decodeAudio(track, 5 * SECOND));
+  };
+  await expect(read()).rejects.toThrow('The file has changed.');
+});

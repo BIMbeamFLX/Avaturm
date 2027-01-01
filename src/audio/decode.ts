@@ -1,16 +1,21 @@
 import {
   ALL_FORMATS,
-  type AudioSample,
+  AudioSample,
   AudioSampleSink,
   BlobSource,
+  type EncodedPacket,
+  EncodedPacketSink,
   Input,
   type InputAudioTrack,
+  PCM_AUDIO_CODECS,
 } from 'mediabunny';
 import { SAMPLE_RATE } from './format';
 import { type DecodedBlock, type PcmChunk, placeOnTimeline } from './timeline';
 
 /** Decoders need a run-up after a jump before their output is right. */
 const RUN_UP_SECONDS = 0.2;
+/** Packets that wait in front of the decoder. With fewer of them, Firefox takes longer. */
+const QUEUE = 16;
 
 /** The sound of a file, or null if it has none that this browser can decode. */
 export async function openAudio(file: Blob): Promise<InputAudioTrack | null> {
@@ -24,23 +29,113 @@ export function decodeAudio(track: InputAudioTrack, fromFrame = 0): AsyncGenerat
   return placeOnTimeline(decodedBlocks(track, fromFrame / SAMPLE_RATE - RUN_UP_SECONDS));
 }
 
-async function* decodedBlocks(
-  track: InputAudioTrack,
-  fromSeconds: number,
-): AsyncGenerator<DecodedBlock> {
-  for await (const sample of new AudioSampleSink(track).samples(fromSeconds)) {
+/** Where a packet is damaged, the sound has a hole. */
+async function* decodedBlocks(track: InputAudioTrack, from: number): AsyncGenerator<DecodedBlock> {
+  const codec = await track.getCodec();
+  if (PCM_AUDIO_CODECS.some((pcm) => pcm === codec)) {
+    for await (const sample of new AudioSampleSink(track).samples(from)) {
+      yield toBlock(sample, sample.timestamp);
+    }
+    return;
+  }
+  const sink = new EncodedPacketSink(track);
+  const config = (await track.getDecoderConfig())!;
+  let start = (await sink.getKeyPacket(from)) ?? (await sink.getFirstKeyPacket());
+  let step = 1;
+  while (start) {
+    const unheard: EncodedPacket[] = [];
     try {
-      const left = plane(sample, 0);
-      yield {
-        timestamp: sample.timestamp,
-        sampleRate: sample.sampleRate,
-        left,
-        right: sample.numberOfChannels > 1 ? plane(sample, 1) : left,
-      };
-    } finally {
-      sample.close();
+      for await (const block of decodePackets(config, sink.packets(start), unheard)) {
+        step = 1;
+        yield block;
+      }
+      return;
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'EncodingError')) throw e;
+      // Go on behind the damaged packet. The steps grow while nothing comes out, or a file that is
+      // damaged from end to end would take for ever.
+      start = unheard[0] ?? null;
+      for (let i = 0; start && i < step; i++) start = await sink.getNextKeyPacket(start);
+      step *= 2;
     }
   }
+}
+
+/**
+ * Decodes packets and puts their times on the sound. The times that come out of a decoder are no
+ * use: Chromium looks at the first packet only and counts on from there, across every hole.
+ * `unheard` holds the packets that have not been answered yet.
+ */
+async function* decodePackets(
+  config: AudioDecoderConfig,
+  packets: AsyncIterable<EncodedPacket>,
+  unheard: EncodedPacket[],
+): AsyncGenerator<DecodedBlock> {
+  const ready: DecodedBlock[] = [];
+  let begun = false;
+  let failure = null as unknown;
+  let wake = () => {};
+
+  const decoder = new AudioDecoder({
+    output: (data) => {
+      const sample = new AudioSample(data);
+      if (sample.numberOfFrames === 0) return sample.close();
+      let time = unheard[0]?.timestamp ?? sample.timestamp;
+      if (!begun) {
+        begun = true;
+        time += silentStart(config, unheard);
+        while (unheard[1] && unheard[1].timestamp < time + sample.duration / 2) unheard.shift();
+      }
+      unheard.shift();
+      ready.push(toBlock(sample, time));
+    },
+    error: (e) => {
+      failure = e;
+      wake();
+    },
+  });
+  decoder.ondequeue = () => wake();
+
+  try {
+    decoder.configure(config);
+    for await (const packet of packets) {
+      if (failure) break;
+      unheard.push(packet);
+      decoder.decode(packet.toEncodedAudioChunk());
+      while (!failure && decoder.decodeQueueSize >= QUEUE) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      yield* ready.splice(0);
+    }
+    if (!failure) {
+      await decoder.flush().catch((e: unknown) => {
+        failure = e;
+      });
+    }
+    yield* ready.splice(0);
+    if (failure) throw failure;
+  } finally {
+    if (decoder.state !== 'closed') decoder.close();
+  }
+}
+
+/** Seconds that a fresh decoder keeps to itself: the pre-skip of Opus, the first packet of Vorbis. */
+function silentStart({ codec, description }: AudioDecoderConfig, packets: EncodedPacket[]): number {
+  if (codec === 'vorbis' && packets[1]) return packets[1].timestamp - packets[0]!.timestamp;
+  if (codec !== 'opus' || !description) return 0;
+  const header = ArrayBuffer.isView(description)
+    ? new DataView(description.buffer, description.byteOffset)
+    : new DataView(description);
+  return header.getUint16(10, true) / 48_000;
+}
+
+function toBlock(sample: AudioSample, timestamp: number): DecodedBlock {
+  const left = plane(sample, 0);
+  const right = sample.numberOfChannels > 1 ? plane(sample, 1) : left;
+  sample.close();
+  return { timestamp, sampleRate: sample.sampleRate, left, right };
 }
 
 function plane(sample: AudioSample, planeIndex: number): Float32Array {
