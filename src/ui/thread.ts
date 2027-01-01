@@ -66,6 +66,9 @@ export class Thread {
   }
 
   draw(c: CanvasRenderingContext2D, y: (lane: number) => number, ink: string, paper: string): void {
+    // Hundreds of turns side by side would hide the voices. The line fades in where there is room.
+    const visible = Math.min(1, 2 - (24 * this.bends.length) / c.canvas.clientWidth);
+    if (visible <= 0) return;
     const bends = new Path2D();
     for (const {
       from,
@@ -87,21 +90,19 @@ export class Thread {
       silence.moveTo(spoken + 5, y(lane));
       silence.lineTo(to, y(lane));
     }
-    // Hundreds of turns side by side: a thin line, or it would hide the voices.
-    const crowded = this.bends.length > c.canvas.clientWidth / 24;
     c.save();
+    c.globalAlpha = visible;
     c.lineJoin = 'round';
     c.strokeStyle = paper;
     c.lineWidth = 5.5;
-    if (!crowded) c.stroke(bends);
+    c.stroke(bends);
     c.strokeStyle = ink;
-    c.lineWidth = crowded ? 1 : 2.25;
-    c.globalAlpha = crowded ? 0.6 : 1;
+    c.lineWidth = 2.25;
     c.stroke(words);
     c.stroke(bends);
     c.lineCap = 'round';
     c.setLineDash([0.01, 5]);
-    c.lineWidth = crowded ? 1 : 2.6;
+    c.lineWidth = 2.6;
     c.stroke(silence);
     c.restore();
   }
