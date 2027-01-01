@@ -1,13 +1,23 @@
-# Face footage, tracking data and exports never go into git
+# Face footage, tracking data and exports never go into git.
+# Cameras write capital letters, and on Linux those are other names.
 input/
 tracks/
 output/
-*.mp4
-*.mov
-*.mkv
-*.webm
-*.wav
-*.mp3
+*.track*.json
+*.[mM][pP]4
+*.[mM]4[vV]
+*.[mM][oO][vV]
+*.[mM][kK][vV]
+*.[wW][eE][bB][mM]
+*.[aA][vV][iI]
+*.[mM]2[tT][sS]
+*.[wW][aA][vV]
+*.[mM][pP]3
+*.[mM]4[aA]
+*.[aA][aA][cC]
+*.[fF][lL][aA][cC]
+*.[oO][gG][gG]
+*.[oO][pP][uU][sS]
 
 # Node / build
 node_modules/
