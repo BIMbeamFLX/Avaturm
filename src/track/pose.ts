@@ -46,6 +46,25 @@ export function matrixToPose(m: ArrayLike<number>): Pose {
   return { q: [q[0] / n, q[1] / n, q[2] / n, q[3] / n], p: [at(0, 3), at(1, 3), at(2, 3)] };
 }
 
+/** Turn by `b`, and then by `a`. */
+export const multiply = ([ax, ay, az, aw]: Quat, [bx, by, bz, bw]: Quat): Quat => [
+  aw * bx + ax * bw + ay * bz - az * by,
+  aw * by - ax * bz + ay * bw + az * bx,
+  aw * bz + ax * by - ay * bx + az * bw,
+  aw * bw - ax * bx - ay * by - az * bz,
+];
+
+/** The rotation for head angles in degrees, the way back from `poseAngles`. */
+export function anglesPose(yaw: number, pitch: number, roll: number): Quat {
+  const turn = (axis: 0 | 1 | 2, degrees: number): Quat => {
+    const half = (degrees * Math.PI) / 360;
+    const q: Quat = [0, 0, 0, Math.cos(half)];
+    q[axis] = Math.sin(half);
+    return q;
+  };
+  return multiply(multiply(turn(1, yaw), turn(0, pitch)), turn(2, roll));
+}
+
 /**
  * Head angles in degrees for display. Rotation order is yaw, pitch, roll (YXZ).
  * Yaw: + turns towards the subject's left. Pitch: + looks down. Roll: + tilts towards the

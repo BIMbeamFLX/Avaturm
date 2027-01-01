@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { matrixToPose, poseAngles, type Quat } from '../../src/track/pose';
+import { anglesPose, matrixToPose, poseAngles, type Quat } from '../../src/track/pose';
 
 const RAD = Math.PI / 180;
 
@@ -74,4 +74,13 @@ describe('poseAngles', () => {
       expect(angles[key]).toBeCloseTo(expected[key], 6);
     }
   });
+});
+
+test('anglesPose is the way back from poseAngles', () => {
+  for (const [yaw, pitch, roll] of [[0, 0, 0], [30, -20, 10], [-75, 60, -45], [120, 5, 170]] as const) {
+    const back = poseAngles(anglesPose(yaw, pitch, roll));
+    [back.yaw, back.pitch, back.roll].forEach((x, i) =>
+      expect(x).toBeCloseTo([yaw, pitch, roll][i]!, 9),
+    );
+  }
 });

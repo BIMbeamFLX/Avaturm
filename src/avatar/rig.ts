@@ -1,4 +1,4 @@
-import type { Quat } from '../track/pose';
+import { multiply, type Quat } from '../track/pose';
 
 /** The part of a three.js mesh that shapes need. */
 export interface Shaped {
@@ -35,13 +35,6 @@ export function showWeights(links: readonly Link[], weights: ArrayLike<number>):
     influences[shape] = Math.max(0, (weights[weight]! - QUIET) / (1 - QUIET));
   }
 }
-
-export const multiply = ([ax, ay, az, aw]: Quat, [bx, by, bz, bw]: Quat): Quat => [
-  aw * bx + ax * bw + ay * bz - az * by,
-  aw * by - ax * bz + ay * bw + az * bx,
-  aw * bz + ax * by - ay * bx + az * bw,
-  aw * bw - ax * bx - ay * by - az * bz,
-];
 
 /** The way back of a unit quaternion. */
 const inverse = ([x, y, z, w]: Quat): Quat => [-x, -y, -z, w];

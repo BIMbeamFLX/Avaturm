@@ -45,6 +45,7 @@ A track holds the face of one speaker for every frame of one video. It is a JSON
 - The unit of `p` is the centimetre of the tracker's average head model. Real heads and lenses
   differ, so use it for movement, not for measuring.
 - Weights are the raw output of the tracker. Smoothing and filling gaps is the job of the reader.
+  The app does it in [`src/track/clean.ts`](../src/track/clean.ts).
 - Some frames may be missing: those before time 0, which an edit list has cut off, and those that
   cannot be decoded, up to the next key frame. So go by the times, never by the number of entries.
 - Long videos are tracked in stretches of 60 s, several at a time. Every tracker starts one second

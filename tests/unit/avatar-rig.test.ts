@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { headRotation, linkShapes, multiply, showWeights } from '../../src/avatar/rig';
-import type { Quat } from '../../src/track/pose';
+import { headRotation, linkShapes, showWeights } from '../../src/avatar/rig';
+import { multiply, type Quat } from '../../src/track/pose';
 
 describe('weights', () => {
   test('find their shapes by name, whatever the order, on every mesh', () => {

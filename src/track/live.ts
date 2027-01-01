@@ -21,6 +21,15 @@ export interface FaceView {
   points: Uint16Array;
 }
 
+/** A picture in which a face was found. */
+export interface Seen {
+  t: number;
+  /** Blendshape weights 0..255. */
+  weights: Uint8Array;
+  /** Yaw, pitch and roll in degrees. */
+  angles: Float32Array;
+}
+
 /** A stretch of the video in seconds. */
 export interface Span {
   from: number;
@@ -156,6 +165,25 @@ export class LiveTrack {
       roll: batch.angles[3 * i + 2]!,
       points: row(batch.points),
     };
+  }
+
+  /** All pictures with a face in a stretch, both ends included. */
+  faces({ from, to }: Span): Seen[] {
+    const found: Seen[] = [];
+    for (let b = Math.max(0, this.batchAt(from)); b < this.batches.length; b++) {
+      const { t, seen, weights, angles } = this.batches[b]!;
+      const size = weights.length / t.length;
+      for (let i = Math.max(0, lastUpTo(t.length, (n) => t[n]!, from)); i < t.length; i++) {
+        if (t[i]! > to) return found;
+        if (t[i]! < from || seen[i] !== 1) continue;
+        found.push({
+          t: t[i]!,
+          weights: weights.subarray(i * size, (i + 1) * size),
+          angles: angles.subarray(3 * i, 3 * i + 3),
+        });
+      }
+    }
+    return found;
   }
 
   /** One frame per batch is enough. */
