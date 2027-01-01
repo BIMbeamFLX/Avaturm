@@ -38,9 +38,11 @@ moves 3D avatars with them and changes the voices. Nothing leaves your computer.
   You hear the change while you move a fader.
 - **Audio export.** The whole episode with the changed voices as one WAV file at 48 kHz, in sync
   with the videos. An unchanged voice does not go through the voice changer.
+- **Video export.** The whole episode as one video file in 1920 × 1080: everybody as an avatar, side by
+  side, with lips and voices in sync. [What it has to do](docs/video-export.md) is written down.
 
-Not there yet: the export of the avatars as a video with sound, all speakers in one scene, and the
-show file that keeps avatars, layout and background for every episode.
+Not there yet: all speakers in one scene, and the show file that keeps avatars, layout and background
+for every episode.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/studio-still.webp">
@@ -107,11 +109,18 @@ Avatars move with half the trembling of the tracker and bridge gaps of up to hal
 longer one they go to rest until the face is back. The track file that you save has the values as they were
 measured.
 
-Chromium browsers ask where the WAV file should go and write straight to that place. Firefox writes
-it to its private storage first and then hands it over as a download. That copy is deleted the next
-time Avaturm is opened at the same address.
+When all faces are tracked, **Export video** makes one file with the avatars of everybody on the table.
+Whoever is muted is seen, but not heard. It is a WebM with VP9 and Opus. Chromium browsers on Windows
+can also make an MP4 with H.264 and AAC: choose it where you save the file.
+[YouTube](https://support.google.com/youtube/troubleshooter/2888402) takes both kinds.
+[Apple Podcasts](https://podcasters.apple.com/support/3684-video-podcasts) and
+[Spotify](https://support.spotify.com/us/creators/article/video-specs/) name only the MP4.
 
-Nothing else is kept. Save the face tracks and export the audio before you close the page. The
+Chromium browsers ask where the file should go and put it there when it is finished. Firefox writes it
+to its private storage first and then hands it over as a download. That copy is deleted the next time
+Avaturm is opened at the same address.
+
+Nothing else is kept. Save the face tracks and export the episode before you close the page. The
 tracks are one file per speaker: if the browser asks whether it may download several, allow it. They
 are for other programs. Avaturm cannot open them again yet, so keep the videos.
 
@@ -140,7 +149,14 @@ real people have not been tried. All tests use drawn faces and computer voices.
   pictures per second and Firefox through 45, all speakers together. Three people who talk for an
   hour at 25 pictures per second are 270,000 pictures: 50 or 100 minutes. You can listen and work on
   the voices meanwhile, but the page has to stay open.
-- **The export takes time, too.** 42 minutes with three changed voices took 5½ minutes there.
+- **The export takes time, too.** The sound of 42 minutes with three changed voices took 5½ minutes
+  there. A video of three speakers took about half of its length in Chromium and nearly all of it in
+  Firefox. Without a graphics card, Chromium needed twice its length. You can do something else
+  meanwhile, but the page has to stay open and the lid of a laptop, too. The tab says that it plays: a
+  browser slows a page down that is out of sight, unless it does. What it plays cannot be heard.
+- **A video takes room.** One hour is up to 1.9 GB. Firefox needs it twice, in the private storage and
+  for the download. A private window has no storage. There the video is built in memory, and more than
+  two hours do not fit.
 - **Four videos in 1920 × 1080** play smoothly in Chromium. Firefox showed 10 to 25 pictures per
   second of each, and fewer while faces were tracked.
 - **Four avatars** got their 30 pictures per second in Chromium on the laptop above. In the Firefox of
@@ -226,6 +242,8 @@ flowchart TB
     tracker -- "51 values, head pose" --> avatar[Avatar]
     avatar --> screen([Screen])
     voice --> sound([Sound, WAV file])
+    avatar --> film([Video file])
+    voice --> film
     voice -. "sets the time" .-> avatar
 ```
 
@@ -239,6 +257,7 @@ browsers are read once more when they are opened, to give them an index.
 | [`src/avatar`](src/avatar) | Checks, loads and draws an avatar, and moves it by the values of a face |
 | [`src/voice`](src/voice) | The voice changer: pitch and formants ([`pitch/`](src/voice/pitch)), robot, radio, room |
 | [`src/audio`](src/audio) | Decodes, resamples and mixes all speakers. Playing and exporting use the same mixer, so they sound the same. |
+| [`src/export`](src/export) | Makes the WAV file and the video: mixes, draws and encodes, one picture after the other |
 | [`src/video`](src/video) | Shows the pictures that belong to the sound that is heard |
 | [`src/file`](src/file) | Opens the pictures of recordings and finds the way through those that are damaged or have no index |
 | [`src/live`](src/live) | Takes the pictures of the webcam and follows the face in them |
