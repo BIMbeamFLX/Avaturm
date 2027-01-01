@@ -72,6 +72,21 @@ export function toneLevel(x: Float32Array, hz: number, from = 0, to = x.length):
   return (2 * Math.hypot(re, im)) / weight;
 }
 
+/** Pitch of a voice in Hz, from the distance of its repetitions in the first quarter second. */
+export function pitchOf(x: Float32Array | Int32Array): number {
+  const end = Math.min(x.length, SAMPLE_RATE / 4) - 1000;
+  const alike = (lag: number) => {
+    let sum = 0;
+    for (let i = 0; i < end; i++) sum += x[i]! * x[i + lag]!;
+    return sum;
+  };
+  let best = 60;
+  // 48 Hz to 800 Hz, the shortest of nearly equal ones.
+  for (let lag = 61; lag < 1000; lag++) if (alike(lag) > alike(best) * 1.03) best = lag;
+  while (alike(best + 1) > alike(best)) best++;
+  return SAMPLE_RATE / best;
+}
+
 /** Largest jump between neighbouring samples: clicks stand out here. */
 export function steepest(x: Float32Array, from = 0, to = x.length): number {
   let max = 0;

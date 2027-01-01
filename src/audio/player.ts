@@ -1,8 +1,14 @@
-import { SAMPLE_RATE } from './format';
+import { BLOCK, SAMPLE_RATE } from './format';
 import type { OpenFiles, Status, ToWorklet } from './messages';
 import type { ChannelSettings } from './mixer';
 import workletUrl from './mixer-worklet.ts?worker&url';
 import { SpeakerClock } from './speaker-clock';
+
+/**
+ * A jump lands on a multiple of this. The pitch engine works in steps of this length, so from
+ * there on a changed voice is the same, sample by sample, as in the export.
+ */
+const GRID = 2 * BLOCK;
 
 /** Plays all speakers together. Its clock is the sound itself; pictures follow `time`. */
 export class Player {
@@ -75,7 +81,7 @@ export class Player {
     this.send({
       type: 'seek',
       epoch: ++this.epoch,
-      position: Math.round(time * SAMPLE_RATE),
+      position: GRID * Math.round((time * SAMPLE_RATE) / GRID),
       offsets: offsets.map((s) => Math.round(s * SAMPLE_RATE)),
       length: Math.round(length * SAMPLE_RATE),
     });

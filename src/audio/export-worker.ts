@@ -7,7 +7,7 @@ import {
   WavOutputFormat,
 } from 'mediabunny';
 import { VoiceChain } from '../voice/chain';
-import { createEngine } from '../voice/engine';
+import { PitchShifter } from '../voice/pitch/shifter';
 import type { VoiceSettings } from '../voice/settings';
 import { decodeAudio, openAudio } from './decode';
 import { BLOCK, SAMPLE_RATE } from './format';
@@ -44,7 +44,7 @@ self.onmessage = ({ data }: MessageEvent<ExportJob>) => {
 async function run({ speakers, length, handle }: ExportJob): Promise<void> {
   const tracks = await Promise.all(speakers.map(({ file }) => openAudio(file)));
   const feeds = tracks.map((track) => track && decodeAudio(track));
-  const mixer = new Mixer(speakers.map(() => new VoiceChain(createEngine())));
+  const mixer = new Mixer(speakers.map(() => new VoiceChain(new PitchShifter())));
   speakers.forEach(({ voice }, i) => mixer.set(i, { voice, audible: true }));
   mixer.seek(
     0,

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { pitchOf } from '../unit/signals';
 import { exportAudio, openStudio, parseWav, playhead, readWav, withoutSaveDialog } from './studio';
 import { CLIP_SECONDS, humAt, makeRecording, SOUND } from './synthetic-video';
 
@@ -9,20 +10,6 @@ const STEP = 256;
 /** The largest difference between an export and what is expected, in 24-bit steps. */
 function largestError(actual: Int32Array, expected: (n: number) => number): number {
   return actual.reduce((max, v, n) => Math.max(max, Math.abs(v - expected(n))), 0);
-}
-
-/** Pitch of a voice between two moments, from the distance of its repetitions. */
-function pitchOf(sound: Int32Array, from: number, to: number): number {
-  const part = sound.slice(from * RATE, to * RATE);
-  const alike = (lag: number) => {
-    let sum = 0;
-    for (let i = 0; i + 1000 < part.length; i++) sum += part[i]! * part[i + lag]!;
-    return sum;
-  };
-  let best = 60;
-  // 48 Hz to 800 Hz, the shortest of nearly equal ones.
-  for (let lag = 61; lag < 1000; lag++) if (alike(lag) > alike(best) * 1.03) best = lag;
-  return RATE / best;
 }
 
 const onAir = (page: Page) => page.locator('body');
@@ -100,7 +87,10 @@ test('changes a voice without moving it', async ({ page, context }) => {
   expect(left).toHaveLength(CLIP_SECONDS * RATE);
   for (const [from, to] of SOUND.hums) {
     const expected = 140 * 2 ** (-4 / 12);
-    expect(pitchOf(left!, from + 0.15, to - 0.1) / expected).toBeCloseTo(1, 1);
+    expect(pitchOf(left!.slice((from + 0.15) * RATE, (to - 0.1) * RATE)) / expected).toBeCloseTo(
+      1,
+      1,
+    );
     // It starts and ends when the lips do.
     const loud = (t: number) => {
       const part = left!.slice(t * RATE, (t + 0.02) * RATE);

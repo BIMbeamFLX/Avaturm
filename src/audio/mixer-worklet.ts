@@ -1,5 +1,5 @@
 import { VoiceChain } from '../voice/chain';
-import { createEngine } from '../voice/engine';
+import { PitchShifter } from '../voice/pitch/shifter';
 import { BLOCK, SAMPLE_RATE } from './format';
 import type { Feed, PlayState, Status, ToFeeder, ToWorklet } from './messages';
 import { type ChannelSettings, Mixer } from './mixer';
@@ -73,7 +73,7 @@ class StudioProcessor extends AudioWorkletProcessor {
         this.feed = message.feed;
         this.feed.onmessage = ({ data }: MessageEvent<Feed>) => this.fill(data);
         this.mixer = new Mixer(
-          Array.from({ length: message.speakers }, () => new VoiceChain(createEngine())),
+          Array.from({ length: message.speakers }, () => new VoiceChain(new PitchShifter())),
         );
         this.gain = 0;
         break;
