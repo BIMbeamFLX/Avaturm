@@ -15,7 +15,7 @@ export class AvatarError extends Error {
 
 /** The parts of a glTF file that the check reads. */
 export interface Gltf {
-  nodes?: { name?: string; mesh?: number }[];
+  nodes?: { name?: string; mesh?: number; skin?: number; children?: number[] }[];
   skins?: { joints: number[] }[];
   meshes?: {
     name?: string;
@@ -24,7 +24,7 @@ export interface Gltf {
   }[];
   buffers?: { uri?: string }[];
   images?: { uri?: string }[];
-  extensionsRequired?: string[];
+  extensionsUsed?: string[];
 }
 
 /** Compressed files need a decoder that the app does not have. */
@@ -45,7 +45,7 @@ const loose = (name: string) =>
 
 /** A missing name, and the one in the file that was probably meant. */
 function missing(name: string, present: readonly string[]): string {
-  const similar = present.find((other) => loose(other) === loose(name));
+  const similar = present.find((other) => other !== name && loose(other) === loose(name));
   return similar === undefined ? name : `${name} (the file has ${similar})`;
 }
 
@@ -56,17 +56,34 @@ export function shapeNames(mesh: NonNullable<Gltf['meshes']>[number]): string[] 
   return Array.isArray(names) && names.length === count ? names.map(String) : [];
 }
 
-/** The node that turns the head: a bone if there is one, as objects may have the same name. */
-export function findHead({ nodes = [], skins = [] }: Gltf): number {
-  const bones = new Set(skins.flatMap((skin) => skin.joints));
-  const named = nodes.flatMap((node, i) => (node.name === HEAD_BONE ? [i] : []));
-  return named.find((i) => bones.has(i)) ?? named[0] ?? -1;
+const bonesOf = ({ skins = [] }: Gltf) => skins.flatMap(({ joints }) => joints);
+
+/** Whether a mesh with shapes turns with the head: it hangs on it, or a skin ties it there. */
+function faceFollows({ nodes = [], skins = [], meshes = [] }: Gltf, head: number): boolean {
+  const below = (i: number): number[] => [i, ...(nodes[i]?.children ?? []).flatMap(below)];
+  const carried = new Set(below(head));
+  return nodes.some(
+    ({ mesh, skin }, i) =>
+      mesh !== undefined &&
+      shapeNames(meshes[mesh]!).length > 0 &&
+      (skin === undefined ? carried.has(i) : skins[skin]!.joints.includes(head)),
+  );
+}
+
+/**
+ * The node that turns the head. Armatures and meshes are often called like the bone. They count only
+ * if there is no such bone and they carry the face.
+ */
+export function findHead(file: Gltf): number {
+  const bones = bonesOf(file);
+  const named = (file.nodes ?? []).flatMap(({ name }, i) => (name === HEAD_BONE ? [i] : []));
+  return named.find((i) => bones.includes(i)) ?? named.find((i) => faceFollows(file, i)) ?? -1;
 }
 
 /** Everything that keeps a file from being an avatar, in words for whoever built it. */
 export function checkAvatar(file: Gltf): string[] {
   const problems: string[] = [];
-  const packed = (file.extensionsRequired ?? []).flatMap((name) => COMPRESSION[name] ?? []);
+  const packed = (file.extensionsUsed ?? []).flatMap((name) => COMPRESSION[name] ?? []);
   if (packed.length) {
     problems.push(`It is compressed with ${[...new Set(packed)].join(' and ')}. Export it without.`);
   }
@@ -74,8 +91,12 @@ export function checkAvatar(file: Gltf): string[] {
     problems.push('Parts of it are in other files. Export it as one .glb file.');
   }
 
-  const nodes = (file.nodes ?? []).flatMap(({ name }) => name ?? []);
-  if (findHead(file) < 0) problems.push(`The bone ${missing(HEAD_BONE, nodes)} is missing.`);
+  const head = findHead(file);
+  if (head < 0) {
+    const nodes = file.nodes ?? [];
+    const all = [...bonesOf(file).map((i) => nodes[i]!), ...nodes].map(({ name = '' }) => name);
+    problems.push(`The bone ${missing(HEAD_BONE, all)} is missing.`);
+  }
 
   const meshes = file.meshes ?? [];
   const names = [...new Set(meshes.flatMap(shapeNames))];
@@ -88,22 +109,22 @@ export function checkAvatar(file: Gltf): string[] {
       gaps.length === 1 ? `The shape ${list} is missing.` : `${gaps.length} shapes are missing: ${list}.`,
     );
   }
+  if (head >= 0 && names.length && !faceFollows(file, head)) {
+    problems.push(`No mesh with shapes follows the bone ${HEAD_BONE}.`);
+  }
   return problems;
 }
 
 /** The description inside a GLB file. Throws AvatarError when it is something else. */
 export function readGlb(data: ArrayBuffer): Gltf {
   const view = new DataView(data);
-  const isGlb =
-    view.byteLength > 20 &&
-    view.getUint32(0, true) === 0x46546c67 &&
-    view.getUint32(4, true) === 2 &&
-    view.getUint32(16, true) === 0x4e4f534a;
-  const end = isGlb ? 20 + view.getUint32(12, true) : 0;
-  if (!isGlb || end > data.byteLength) throw new AvatarError(['It is not a GLB file.']);
+  const word = (i: number) => view.getUint32(4 * i, true);
+  const isGlb = view.byteLength > 20 && word(0) === 0x46546c67 && word(1) === 2;
+  if (!isGlb) throw new AvatarError(['It is not a GLB file.']);
+  if (word(2) > view.byteLength) throw new AvatarError(['The end of the file is missing.']);
   try {
-    return JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, end - 20))) as Gltf;
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, word(3)))) as Gltf;
   } catch {
-    throw new AvatarError(['The GLB file is damaged.']);
+    throw new AvatarError(['The file is damaged.']);
   }
 }

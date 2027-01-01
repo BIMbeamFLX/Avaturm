@@ -68,7 +68,9 @@ async function readFigure(data: ArrayBuffer): Promise<Figure> {
   const problems = checkAvatar(file);
   if (problems.length) throw new AvatarError(problems);
 
-  const gltf = await new GLTFLoader().parseAsync(data, '');
+  const gltf = await new GLTFLoader().parseAsync(data, '').catch((e: Error) => {
+    throw new AvatarError([`The file is damaged (${e.message}).`]);
+  });
   const head = (await gltf.parser.getDependency('node', findHead(file))) as Bone;
   const root = gltf.scene;
   root.updateMatrixWorld(true);

@@ -72,7 +72,7 @@ describe('checkAvatar', () => {
     expect(
       problems((gltf) => {
         gltf.images = [{ uri: 'skin.png' }];
-        gltf.extensionsRequired = ['KHR_draco_mesh_compression', 'KHR_materials_unlit'];
+        gltf.extensionsUsed = ['KHR_draco_mesh_compression', 'KHR_materials_unlit'];
       }),
     ).toEqual([
       'It is compressed with Draco. Export it without.',
@@ -81,17 +81,53 @@ describe('checkAvatar', () => {
   });
 });
 
+test('a face that does not turn with the head is noticed', () => {
+  const problem = ['No mesh with shapes follows the bone Head.'];
+  // The meshes lie beside the bones, as they do without an armature modifier.
+  const aside = (gltf: Gltf) => {
+    const head = gltf.nodes!.find(({ name }) => name === 'Head')!;
+    gltf.nodes![0]!.children!.push(...head.children!);
+    head.children = [];
+  };
+  expect(problems(aside)).toEqual(problem);
+  const skinned = (joints: string[]) => (gltf: Gltf) => {
+    aside(gltf);
+    gltf.skins!.push({ joints: joints.map((j) => gltf.nodes!.findIndex(({ name }) => name === j)) });
+    gltf.nodes!.find(({ name }) => name === 'Face')!.skin = 1;
+  };
+  expect(problems(skinned(['Body']))).toEqual(problem);
+  expect(problems(skinned(['Body', 'Head']))).toEqual([]);
+});
+
 test('the head is the bone, not an object with the same name', () => {
-  const nodes = [{ name: 'Head', mesh: 0 }, { name: 'Body' }, { name: 'Head' }];
-  expect(findHead({ nodes, skins: [{ joints: [1, 2] }] })).toBe(2);
-  expect(findHead({ nodes })).toBe(0);
-  expect(findHead({ nodes: [{ name: 'head' }] })).toBe(-1);
+  const armature = (bone: string): Gltf => ({
+    nodes: [{ name: 'Head', children: [1, 2] }, { name: bone }, { name: 'Face', mesh: 0, skin: 0 }],
+    skins: [{ joints: [1] }],
+    meshes: [{ primitives: [{ targets: [{ POSITION: 0 }] }], extras: { targetNames: ['jawOpen'] } }],
+  });
+  expect(findHead(armature('Head'))).toBe(1);
+  expect(findHead(armature('head'))).toBe(-1);
+  expect(checkAvatar(armature('head'))[0]).toBe('The bone Head (the file has head) is missing.');
+  // Without bones, an object that carries the face will do.
+  const { nodes, meshes } = armature('Neck');
+  expect(findHead({ nodes: nodes!.map(({ skin: _, ...node }) => node), meshes })).toBe(0);
 });
 
 test.each([
-  ['nothing', new Uint8Array()],
-  ['a web page', new TextEncoder().encode('<!doctype html><title>Not found</title>')],
-  ['half a file', file.slice(0, 5000)],
-])('%s is not a GLB file', (_, bytes) => {
-  expect(() => readGlb(bytes.slice().buffer as ArrayBuffer)).toThrow('It is not a GLB file.');
+  ['nothing', new Uint8Array(), 'It is not a GLB file.'],
+  ['a web page', new TextEncoder().encode('<!doctype html><title>x</title>'), 'It is not a GLB file.'],
+  ['half a file', file.slice(0, 5000), 'The end of the file is missing.'],
+  ['a file with a hole', file.slice().fill(0, 2000, 3000), 'The file is damaged.'],
+])('%s is refused', (_, bytes, message) => {
+  expect(() => readGlb(bytes.slice().buffer as ArrayBuffer)).toThrow(message);
+});
+
+test('the document names the same shapes', () => {
+  const text = readFileSync('docs/avatar-contract.md', 'utf8');
+  const shapes = (part: string) => [...part.matchAll(/\b(?:brow|cheek|eye|jaw|mouth|nose)[A-Z]\w*/g)];
+  const table = text.split('\n').filter((line) => /^\| `(brow|cheek|eye|jaw|mouth|nose)/.test(line));
+  const script = /```python\n([^]*?)```/.exec(text)![1]!;
+  for (const part of [table.map((line) => line.split('|')[1]).join(), script]) {
+    expect(shapes(part).map(String).sort()).toEqual([...BLENDSHAPE_NAMES].sort());
+  }
 });
