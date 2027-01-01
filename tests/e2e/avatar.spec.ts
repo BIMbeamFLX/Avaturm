@@ -15,7 +15,7 @@ interface Look {
   /** Middle of the blue headphones, and of the highest row of the figure. */
   blue: number;
   top: number;
-  /** How many of a thousand points are blue around the eyes, and their middle. For a straight head. */
+  /** How many of a thousand points around the eyes are blue, and their middle. Head straight. */
   iris: number;
   gaze: number;
 }
@@ -57,7 +57,8 @@ async function openStage(page: Page): Promise<string[]> {
   await page.goto('/');
   await page.evaluate(async () => {
     const at = '/__avatar.js';
-    const { Avatar } = (await import(/* @vite-ignore */ at)) as typeof import('../../src/avatar/avatar');
+    const module = await import(/* @vite-ignore */ at);
+    const { Avatar } = module as typeof import('../../src/avatar/avatar');
     const canvas = document.createElement('canvas');
     Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '300px', height: '300px' });
     document.body.append(canvas);
@@ -93,11 +94,13 @@ async function openStage(page: Page): Promise<string[]> {
       let top = -1;
       for (let i = 0; i < 300 * 300; i++) {
         const [x, y] = [(i % 300) / 300, Math.floor(i / 300) / 300];
-        const [r, g, b, a] = [0, 1, 2, 3].map((k) => shown[4 * i + k]!) as [number, number, number, number];
-        const change = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(shown[4 * i + k]! - rest[4 * i + k]!)));
+        const point = [...shown.subarray(4 * i, 4 * i + 4)];
+        const [r, g, b, a] = point as [number, number, number, number];
+        const change = Math.max(...point.map((v, k) => Math.abs(v - rest[4 * i + k]!)));
         if (change > 40) count(found.changed, x, y);
         if (a > 200 && b > 1.5 * r && b > g && y < 0.68) count(found.blue, x, y);
-        if (b > 1.3 * r && Math.abs(x - 0.5) < 0.17 && y > 0.35 && y < 0.55) count(found.iris, x, y);
+        const byEyes = Math.abs(x - 0.5) < 0.17 && y > 0.35 && y < 0.55;
+        if (b > 1.3 * r && byEyes) count(found.iris, x, y);
         if (a > 200 && (top < 0 || y === top)) {
           top = y;
           count(found.top, x, y);
@@ -118,7 +121,9 @@ async function openStage(page: Page): Promise<string[]> {
   return errors;
 }
 
-const look = (page: Page, shapes: Partial<Record<BlendshapeName, number>>, q: Quat = [0, 0, 0, 1]) =>
+type Shapes = Partial<Record<BlendshapeName, number>>;
+
+const look = (page: Page, shapes: Shapes, q: Quat = [0, 0, 0, 1]) =>
   page.evaluate(([w, turn]) => window.stage.look(w, turn), [
     BLENDSHAPE_NAMES.map((name) => shapes[name] ?? 0),
     q,
@@ -136,7 +141,8 @@ test('the avatar moves like the face, and on the same side', async ({ page }) =>
 
   // It looks at us, so its left is on the right of the picture.
   const eyes = { top: 0.3, bottom: 0.55 };
-  const [left, right] = [await look(page, { eyeBlinkLeft: 1 }), await look(page, { eyeBlinkRight: 1 })];
+  const left = await look(page, { eyeBlinkLeft: 1 });
+  const right = await look(page, { eyeBlinkRight: 1 });
   for (const blink of [left, right]) {
     expect(blink.changed).toBeGreaterThan(1);
     expect(blink.y).toBeGreaterThan(eyes.top);
@@ -154,10 +160,11 @@ test('the avatar moves like the face, and on the same side', async ({ page }) =>
   expect(smile.x).toBeGreaterThan(0.52);
   expect(smile.y).toBeGreaterThan(left.y);
 
-  // The eyes look to its left. Half way, and with several directions at once, the iris stays visible.
+  // The eyes look to its left. Half way, and with several directions at once, the iris is visible.
   const ahead = await look(page, {});
-  const aside = { eyeLookOutLeft: 0.6, eyeLookInRight: 0.6, eyeLookUpLeft: 0.3, eyeLookUpRight: 0.3 };
-  for (const gaze of [aside, { ...aside, eyeLookDownLeft: 0.6, eyeLookDownRight: 0.6 }]) {
+  const aside = { eyeLookOutLeft: 0.6, eyeLookInRight: 0.6 };
+  const above = { ...aside, eyeLookUpLeft: 0.3, eyeLookUpRight: 0.3 };
+  for (const gaze of [above, { ...above, eyeLookDownLeft: 0.6, eyeLookDownRight: 0.6 }]) {
     const shown = await look(page, gaze);
     expect(shown.iris).toBeGreaterThan(0.9 * ahead.iris);
     expect(shown.gaze).toBeGreaterThan(ahead.gaze + 0.005);
@@ -172,13 +179,13 @@ test('the avatar moves like the face, and on the same side', async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
-test('it is drawn when something changes, and not more than 80 times per second', async ({ page }) => {
+test('it is drawn when something changes, at most 80 times per second', async ({ page }) => {
   await openStage(page);
   const orders = await page.evaluate(async () => {
     const { stage } = window;
     await stage.avatar.load();
     const face = (t: number, jaw: number) =>
-      stage.avatar.drive({ t, w: Array.from({ length: 51 }, () => jaw), q: [0, 0, 0, 1], p: [0, 0, 0] });
+      stage.avatar.drive({ t, w: Array(51).fill(jaw) as number[], q: [0, 0, 0, 1], p: [0, 0, 0] });
     /** A screen with 240 Hz for a second. */
     const second = (from: number, each: (i: number) => void = () => {}) => {
       const before = stage.orders;
@@ -241,14 +248,16 @@ test('the textures inside a file are shown', async ({ page }) => {
   const textured = editGlb(
     await readFile('public/models/test-avatar.glb'),
     (gltf, at) => {
-      const views = (gltf as { bufferViews: object[] }).bufferViews;
-      const skin = (gltf as { materials: { name: string; pbrMetallicRoughness: object }[] }).materials[0]!;
+      const { bufferViews: views, materials } = gltf as {
+        bufferViews: object[];
+        materials: { pbrMetallicRoughness: object }[];
+      };
       Object.assign(gltf, {
         images: [{ bufferView: views.length, mimeType: 'image/png' }],
         textures: [{ source: 0 }],
       });
       views.push({ buffer: 0, byteOffset: at, byteLength: blue.length });
-      Object.assign(skin.pbrMetallicRoughness, { baseColorTexture: { index: 0 } });
+      Object.assign(materials[0]!.pbrMetallicRoughness, { baseColorTexture: { index: 0 } });
       gltf.buffers = [{ byteLength: at + blue.length } as object];
     },
     blue,
@@ -268,14 +277,35 @@ test('the textures inside a file are shown', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('it comes back when the graphics card was gone for a while', async ({ page }) => {
+  await openStage(page);
+  await page.evaluate(async () => {
+    const { avatar, canvas } = window.stage;
+    await avatar.load();
+    avatar.draw(performance.now() + 1000);
+    const card = canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+    for (const [work, sign] of [
+      [() => card.loseContext(), 'webglcontextlost'],
+      [() => card.restoreContext(), 'webglcontextrestored'],
+    ] as const) {
+      const done = new Promise((resolve) => canvas.addEventListener(sign, resolve, { once: true }));
+      work();
+      await done;
+      // The browser takes the order to restore only after everybody has heard of the loss.
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  });
+  expect((await look(page, { jawOpen: 1 })).changed).toBeGreaterThan(5);
+});
+
 test('a closed avatar leaves a canvas that can be used again', async ({ page }) => {
   const errors = await openStage(page);
   await page.evaluate(async () => {
     const { stage } = window;
     await stage.avatar.load();
     stage.avatar.close();
-    const { constructor } = stage.avatar as unknown as { constructor: new (c: HTMLCanvasElement) => Avatar };
-    stage.avatar = new constructor(stage.canvas);
+    const Again = stage.avatar.constructor as new (canvas: HTMLCanvasElement) => Avatar;
+    stage.avatar = new Again(stage.canvas);
     await stage.avatar.load();
   });
   expect((await look(page, { jawOpen: 1 })).changed).toBeGreaterThan(5);
