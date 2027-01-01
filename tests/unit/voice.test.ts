@@ -226,6 +226,21 @@ describe('Downmix', () => {
       expect(peak(mono.map((v, i) => v - (left[i]! + right[i]!) / 2))).toBeLessThan(1e-6);
     }
   });
+
+  it('turns the right side over as long as it is upside down', () => {
+    const left = vowel(130, 96000);
+    const right = left.map((v, i) => (i < 48000 ? -v : v));
+    const downmix = new Downmix();
+    const mono = new Float32Array(left.length);
+    for (let i = 0; i < left.length; i += BLOCK) {
+      const block = (x: Float32Array) => x.subarray(i, i + BLOCK);
+      downmix.process(block(left), block(right), block(mono));
+    }
+    for (const second of [0, 1]) {
+      const [from, to] = [(second + 0.8) * SAMPLE_RATE, (second + 1) * SAMPLE_RATE];
+      expect(mono.slice(from, to)).toEqual(left.slice(from, to));
+    }
+  });
 });
 
 describe('VoiceChain', () => {

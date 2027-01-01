@@ -105,11 +105,12 @@ test.each([1, 2, 3, 4, 5])('a jump back %i blocks before the end plays on', (bef
   expect(reports.at(-1)).toMatchObject({ epoch: 2, state: 'playing' });
 });
 
-test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wave', (blocks) => {
+/** Play a wave, and after some blocks replace its file by one that can be muted. */
+function replace(blocks: number, audible: boolean): number[] {
   const processor = new create();
   const send = (data: ToWorklet) => processor.port.onmessage({ data });
   const all = Float32Array.from({ length: LENGTH }, (_, i) => sine(i));
-  const open = (epoch: number) => {
+  const open = (epoch: number, audible: boolean) => {
     const feed = {
       onmessage: (_: { data: Feed }) => {},
       close() {},
@@ -121,7 +122,7 @@ test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wa
     };
     send({ type: 'open', speakers: 1, feed: feed as unknown as MessagePort });
     // The file of a second speaker is still to come. An error would silence a browser for good.
-    const channel = { voice: NATURAL, audible: true };
+    const channel = { voice: NATURAL, audible };
     send({ type: 'channels', channels: [channel, channel] });
     send({ type: 'seek', epoch, position: 0, offsets: [0], length: LENGTH });
   };
@@ -131,12 +132,22 @@ test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wa
     processor.process([], [[left, right]]);
     sound.push(...left);
   };
-  open(1);
+  open(1, true);
   send({ type: 'play', on: true });
   while (reports.at(-1)?.state !== 'playing') next();
   for (let i = 0; i < 20 + blocks; i++) next();
-  open(2);
+  open(2, audible);
   for (let i = 0; i < 200; i++) next();
   expect(reports.at(-1)).toMatchObject({ epoch: 2, state: 'playing' });
-  expect(largestStep(sound)).toBeLessThan(1.2 * STEP);
+  return sound;
+}
+
+test.each([0, 1, 2, 3, 4, 5, 6, 7])('new files do not click, %i blocks into a wave', (blocks) => {
+  expect(largestStep(replace(blocks, true))).toBeLessThan(1.2 * STEP);
+});
+
+test('what is said after new files have been opened counts for them', () => {
+  const sound = replace(0, false);
+  expect(sound.slice(0, -100 * BLOCK).some((x) => x !== 0)).toBe(true);
+  expect(sound.slice(-100 * BLOCK).every((x) => x === 0)).toBe(true);
 });
