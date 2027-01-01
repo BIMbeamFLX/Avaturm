@@ -60,8 +60,9 @@ const messages = (page: Page) => page.locator('#messages');
 
 declare global {
   interface Window {
-    /** What the page has asked for to keep the screen on. */
+    /** What the page has asked for to keep the screen on, and what it plays. */
     screens?: WakeLockSentinel[];
+    sounds?: AudioContext[];
   }
 }
 
@@ -208,21 +209,13 @@ test('goes to the place that was chosen, as the kind that its name says', async 
   const { name, kinds } = await page.evaluate(() => window.offered!);
   expect(name).toBe('Tower.webm');
   expect(kinds[0]).toBe('.webm');
-  // Without the license for AAC, as on Linux, there is only one kind.
-  test.skip(kinds.length === 1, 'This Chromium cannot make MP4.');
-  expect(kinds).toEqual(['.webm', '.mp4']);
-  await page.evaluate(() => (window.ending = '.MP4'));
-  const mp4 = await saved('Tower');
-  expect(mp4).toMatchObject({ format: 'MP4', codecs: ['avc', 'aac'], size: [1920, 1080] });
-  expect(mp4.times).toHaveLength(webm.times.length);
-  expect(await savedFiles(page)).toEqual(['Tower.webm', 'Tower.MP4']);
 
   const fails = async (name: string, reason: string) => {
     await page.locator('#title').fill(name);
     await page.locator('#export-video').click();
     await expect(messages(page)).toHaveText(`The export failed. ${reason}`);
     await messages(page).getByRole('button').click();
-    await expect.poll(() => savedFiles(page)).toEqual(['Tower.webm', 'Tower.MP4']);
+    await expect.poll(() => savedFiles(page)).toEqual(['Tower.webm']);
     await page.unroute('**/export-worker-*.js');
   };
   // On Windows, nobody can replace a file that a player has open. That has to come out at once.
@@ -245,6 +238,15 @@ test('goes to the place that was chosen, as the kind that its name says', async 
     VideoEncoder.prototype.flush = () => Promise.reject(new Error('The encoder broke.'));
   });
   await fails('Broken', 'The encoder broke.');
+
+  // Without the license for AAC, as on Linux, there is only one kind.
+  test.skip(kinds.length === 1, 'This Chromium cannot make MP4.');
+  expect(kinds).toEqual(['.webm', '.mp4']);
+  await page.evaluate(() => (window.ending = '.MP4'));
+  const mp4 = await saved('Tower');
+  expect(mp4).toMatchObject({ format: 'MP4', codecs: ['avc', 'aac'], size: [1920, 1080] });
+  expect(mp4.times).toHaveLength(webm.times.length);
+  expect(await savedFiles(page)).toEqual(['Tower.webm', 'Tower.MP4']);
 });
 
 test('can be cancelled, and keeps the computer awake until then', async ({
@@ -262,6 +264,13 @@ test('can be cancelled, and keeps the computer awake until then', async ({
       window.screens!.push(lock);
       return lock;
     };
+    window.sounds = [];
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        window.sounds!.push(this);
+      }
+    };
   });
   const anna = await makeRecording(context, 'anna.webm');
   await openStudio(page, [anna]);
@@ -278,9 +287,10 @@ test('can be cancelled, and keeps the computer awake until then', async ({
   const isAwake = () =>
     page.evaluate(async () => {
       const { held } = await navigator.locks.query();
-      return [held!.length, window.screens!.length, window.screens!.every((lock) => lock.released)];
+      const { screens, sounds } = window;
+      return [held!.length, screens!.map((lock) => lock.released), sounds!.at(-1)!.state];
     });
-  expect(await isAwake()).toEqual([1, 1, false]);
+  await expect.poll(isAwake).toEqual([1, [false], 'running']);
   // It can be cancelled whatever happens at the table meanwhile.
   await page.locator('#files').setInputFiles({ ...anna, name: 'ben.webm' });
   await expect(page.locator('#heads li')).toHaveCount(2);
@@ -289,7 +299,7 @@ test('can be cancelled, and keeps the computer awake until then', async ({
   await expect(page.locator('.welcome')).toBeVisible();
   await button.click();
   await expect(button).toBeHidden();
-  await expect.poll(isAwake).toEqual([0, 1, true]);
+  await expect.poll(isAwake).toEqual([0, [true], 'closed']);
   await expect(messages(page)).toBeEmpty();
   // The place that was chosen is as empty as before.
   if (browserName === 'chromium') {

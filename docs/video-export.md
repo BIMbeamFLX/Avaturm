@@ -101,10 +101,11 @@ press.
 - **V17** One module worker must decode, mix, draw, encode and write. The page draws only what stands
   still: everything behind the avatars, and everything in front of them. *The studio stays usable, and a
   page out of sight does not draw.*
-- **V18** While it runs, the page must hold a Web Lock and, as long as it is in sight, a wake lock for
-  the screen. *Windows goes to sleep after minutes without a key or the mouse, however busy it is. Edge
-  stops a page that has been out of sight for 15 minutes, with its workers, and Chrome with Energy Saver
-  after five, unless it holds a lock.*
+- **V18** While it runs, the page must hold a Web Lock, play a constant that nobody hears and, as long
+  as it is in sight, hold a wake lock for the screen. *Edge stops a page that has been out of sight for
+  15 minutes, with its workers, and Chrome with Energy Saver after five, unless it holds a lock.
+  Chromium on Windows gives a page out of sight the lowest priority, unless it plays something. Windows
+  goes to sleep after minutes without a key or the mouse, however busy it is.*
 - **V19** The worker must get the tracks without the outlines of the faces. *They are more than the
   rest, which is 8 MB per speaker and hour.*
 - **V20** Sound and pictures must be handed over in turns, one second each, and every step awaited. *The
@@ -166,7 +167,7 @@ otherwise.
 | `tests/unit/live.test.ts`: a track gives the same faces without the outlines | V19 |
 | *shows everybody as an avatar, in sync…*: two drawn faces hum at different pitch, the second one late, and a third is taken off the table. The file is decoded again: every picture and its time, the picture at which each mouth opens and shuts, avatar and colour of each, the sound. Once more with the second one muted | V1, V2, V4, V6, V9 to V17, V22 |
 | *goes to the place that was chosen…*, Chromium: the kinds in the dialog, WebM and MP4 by the ending, a place that is taken, an encoder that fails at the very end | V2, V7, V8, V22 to V24 |
-| *can be cancelled…*: also after a recording was added and everybody was taken off the table. Both locks | V3, V18, V23 |
+| *can be cancelled…*: also after a recording was added and everybody was taken off the table. The locks and the constant | V3, V18, V23 |
 | *makes no MP4…*, Chromium, and *says so when the browser cannot make videos* | V7, V8 |
 | *says what went wrong, and works again*: avatar gone, graphics card lost, disk full, then a whole video. Its copy is gone with the next visit | V21, V22, V26, V28 |
 | `tests/e2e/avatar.spec.ts`: light, frame and edges, in the page | V14 |
