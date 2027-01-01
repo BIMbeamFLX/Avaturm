@@ -6,6 +6,9 @@ import { anglesPose } from './pose';
 /** Pictures per second of everything that is made from a track. */
 export const FPS = 30;
 
+/** The start of the picture that is seen at a moment of the episode. */
+export const pictureAt = (time: number) => Math.floor(time * FPS + 1e-6) / FPS;
+
 /** Gaps up to this are bridged, in seconds. Most of them are lost pictures or missed faces. */
 const BRIDGE = 0.5;
 /** A longer gap lets the face go to rest, and it is back when the next one is seen. */
@@ -51,8 +54,8 @@ function filter(faces: readonly Seen[]): Float64Array {
 
 /** A face without its trembling. What one direction delays, the other one brings forward. */
 function smooth(faces: readonly Seen[], i: number): Float64Array {
-  const near = (from: number, to: number) =>
-    Math.abs(faces[to]!.t - faces[from]!.t) <= BRIDGE && Math.abs(faces[to]!.t - faces[i]!.t) <= REACH;
+  const apart = (a: number, b: number) => Math.abs(faces[a]!.t - faces[b]!.t);
+  const near = (from: number, to: number) => apart(from, to) <= BRIDGE && apart(i, to) <= REACH;
   let [first, last] = [i, i];
   while (first > 0 && near(first, first - 1)) first--;
   while (last + 1 < faces.length && near(last, last + 1)) last++;
@@ -64,9 +67,10 @@ function smooth(faces: readonly Seen[], i: number): Float64Array {
 const ease = (x: number) => x * x * (3 - 2 * x);
 
 /**
- * The face at a moment of a recording, as an avatar shows it: without trembling, without short gaps,
- * and at rest where nobody is seen. It needs what comes before and after, so it is not for live
- * pictures. The same track and moment always give the same face, in the studio and in an export.
+ * The face at a moment of a recording, as an avatar shows it: without trembling, without short
+ * gaps, and at rest where nobody is seen. It needs what comes before and after, so it is not for
+ * live pictures. The same track and moment always give the same face, in the studio and in an
+ * export.
  */
 export function cleanFace(track: LiveTrack, time: number): Pick<TrackedFrame, 'w' | 'q'> {
   const reach = BRIDGE + REACH;

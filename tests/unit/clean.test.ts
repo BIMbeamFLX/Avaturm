@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { BLENDSHAPE_NAMES, type BlendshapeName } from '../../src/track/blendshapes';
-import { cleanFace, FPS } from '../../src/track/clean';
+import { cleanFace, FPS, pictureAt } from '../../src/track/clean';
 import { LiveTrack } from '../../src/track/live';
 import { poseAngles } from '../../src/track/pose';
 
@@ -42,6 +42,13 @@ const mean = (all: number[]) => all.reduce((sum, x) => sum + x, 0) / all.length;
 const trembling = (all: number[]) =>
   mean(all.slice(1, -1).map((x, i) => Math.abs(x - (all[i]! + all[i + 2]!) / 2)));
 
+test('pictureAt finds the picture that is seen at a moment', () => {
+  for (let n = 0; n < 1000; n++) {
+    expect(pictureAt(n / FPS)).toBe(n / FPS);
+    expect(pictureAt((n + 0.99) / FPS)).toBe(n / FPS);
+  }
+});
+
 describe('cleanFace', () => {
   test('keeps a still face as it is, with the head turned to the same side', () => {
     const still = { weights: { jawOpen: 0.4, eyeBlinkLeft: 1 }, yaw: 25, pitch: -10, roll: 5 };
@@ -65,7 +72,8 @@ describe('cleanFace', () => {
       yaw: seen.get(t)!.yaw,
     }));
     const moments = grid(1, 5);
-    const [raw, clean] = [moments.map((t) => track.at(t + 1e-4)!), moments.map((t) => cleanFace(track, t))];
+    const raw = moments.map((t) => track.at(t + 1e-4)!);
+    const clean = moments.map((t) => cleanFace(track, t));
     expect(trembling(clean.map(({ w }) => w[JAW]!))).toBeLessThan(
       trembling(raw.map(({ weights }) => weights[JAW]! / 255)) / 2,
     );

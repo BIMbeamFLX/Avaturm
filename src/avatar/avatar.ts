@@ -15,7 +15,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BLENDSHAPE_NAMES } from '../track/blendshapes';
-import type { TrackFrame } from '../track/format';
+import type { TrackedFrame, TrackFrame } from '../track/format';
 import type { Quat } from '../track/pose';
 import { AvatarError, checkAvatar, findHead, readGlb, SPEAKER_MATERIAL } from './contract';
 import { Follower } from './follower';
@@ -26,8 +26,11 @@ export const TEST_AVATAR = new URL('models/test-avatar.glb', document.baseURI).h
 
 /** Screens run at up to 240 Hz. More than about 60 pictures per second would be wasted. */
 const SHORTEST_MS = 13;
-/** What the picture shows, in metres: a head with shoulders, its middle above the head bone. */
-const FRAME = { height: 0.42, width: 0.34, above: 0.045 };
+/**
+ * What the picture shows, in metres: a head with shoulders, from a bit below the head bone. Narrow
+ * pictures need more height. They find it above the head, because below `lowest` a body may end.
+ */
+const FRAME = { height: 0.42, width: 0.28, bottom: -0.165, lowest: -0.2 };
 const LENS = 24;
 
 /** A loaded figure: what it looks like, and the strings it hangs on. */
@@ -91,8 +94,8 @@ async function readFigure(data: ArrayBuffer): Promise<Figure> {
 }
 
 /**
- * A 3D figure on a canvas that follows the face of a speaker. Feed it with `drive` whenever there
- * is a new picture, and call `draw` in every animation frame.
+ * A 3D figure on a canvas that does what a face does. Feed it with `drive` whenever a camera has a
+ * new picture, or with `show` from a recording, and call `draw` in every animation frame.
  */
 export class Avatar {
   private readonly renderer: WebGLRenderer;
@@ -100,7 +103,8 @@ export class Avatar {
   private readonly camera = new PerspectiveCamera(LENS, 1, 0.05, 20);
   private readonly follower = new Follower(BLENDSHAPE_NAMES.length);
   private readonly resized: ResizeObserver;
-  private readonly middle = new Vector3();
+  /** Where the head bone is. */
+  private readonly neck = new Vector3();
   private figure: Figure | null = null;
   private tint: string | null = null;
   /** When the face went on last, and whether the picture is out of date for another reason. */
@@ -136,7 +140,7 @@ export class Avatar {
     this.clear();
     this.figure = figure;
     this.scene.add(figure.root);
-    figure.head.getWorldPosition(this.middle).y += FRAME.above;
+    figure.head.getWorldPosition(this.neck);
     this.paint();
     this.redraw();
   }
@@ -148,9 +152,14 @@ export class Avatar {
     this.redraw();
   }
 
-  /** The newest picture of the face. */
+  /** The newest picture of a live face. The figure follows it softly. */
   drive(frame: TrackFrame): void {
     this.follower.drive(frame);
+  }
+
+  /** Exactly this face, at once. For recordings, where `cleanFace` has done the smoothing. */
+  show(face: Pick<TrackedFrame, 'w' | 'q'>): void {
+    this.follower.jumpTo(face);
   }
 
   /** Draw if there is something new. `now` is the time in milliseconds. */
@@ -190,7 +199,8 @@ export class Avatar {
   private paint(): void {
     if (!this.figure || this.tint === null) return;
     for (const material of materials(this.figure.root)) {
-      if (material.name === SPEAKER_MATERIAL) (material as MeshStandardMaterial).color.set(this.tint);
+      if (material.name !== SPEAKER_MATERIAL) continue;
+      (material as MeshStandardMaterial).color.set(this.tint);
     }
   }
 
@@ -204,8 +214,10 @@ export class Avatar {
       this.renderer.setSize(width, height, false);
       this.camera.aspect = width / height;
       const tall = Math.max(FRAME.height, FRAME.width / this.camera.aspect);
-      const { x, y, z } = this.middle;
-      this.camera.position.set(x, y, z + tall / 2 / Math.tan(MathUtils.degToRad(LENS / 2)));
+      const bottom = Math.max(FRAME.lowest, FRAME.bottom - (tall - FRAME.height) / 2);
+      const { x, y, z } = this.neck;
+      const away = tall / 2 / Math.tan(MathUtils.degToRad(LENS / 2));
+      this.camera.position.set(x, y + bottom + tall / 2, z + away);
       this.camera.updateProjectionMatrix();
     }
     return true;

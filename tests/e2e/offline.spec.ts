@@ -43,6 +43,8 @@ test.describe('without the policy as a safety net', () => {
     // The first sound of a cold browser can take a while.
     await expect.poll(() => playhead(page), { timeout: 20_000 }).toBeGreaterThan(1);
     await exportAudio(page);
+    await page.keyboard.press('a');
+    await expect(page.locator('.puppet')).toBeVisible();
     await waitUntilTracked(page);
     await page.locator('#save').click();
     // Every worker has run. Chromium does not show the audio worklet here, but that one has no

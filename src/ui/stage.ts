@@ -28,12 +28,16 @@ export class Stage {
   private readonly root = byId('stage');
   private readonly seats = byId('seats');
   private readonly lines = byId<HTMLInputElement>('lines');
+  private readonly views = [...byId('views').querySelectorAll('button')];
   private readonly wall = new Wall(this.root);
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private air = 0;
   private wallIsDrawn = false;
 
   constructor(private readonly session: Session) {
+    for (const view of this.views) {
+      view.addEventListener('click', () => session.showAvatars(view.dataset.show === 'avatar'));
+    }
     new ResizeObserver(() => {
       this.wall.resize();
       this.wallIsDrawn = false;
@@ -51,9 +55,17 @@ export class Stage {
       this.tiles = entriesFor(speakers, this.tiles, (speaker) => this.build(speaker));
       this.wallIsDrawn = false;
     }
+    for (const view of this.views) {
+      const isShown = (view.dataset.show === 'avatar') === session.avatars;
+      view.setAttribute('aria-pressed', String(isShown));
+    }
+    this.lines.closest('label')!.hidden = session.avatars;
     for (const tile of this.tiles) {
       const { speaker, notes } = tile;
       const { step, progress } = speaker.tracking;
+      // The video stays until there is something else to see.
+      const shows = session.avatars && speaker.puppet.ready ? 'avatar' : 'video';
+      tile.root.dataset.shows = shows;
       setText(tile.plate, speaker.name);
       tile.pick.setAttribute('aria-label', `Select ${speaker.name}`);
       tile.pick.setAttribute('aria-pressed', String(speaker === session.selected));
@@ -86,6 +98,11 @@ export class Stage {
     pick.addEventListener('click', () => this.session.select(speaker));
     this.seats.append(root);
     const lamp = getComputedStyle(root).getPropertyValue('--lamp').trim();
+    const { puppet } = speaker;
+    puppet.colour = lamp;
+    puppet.canvas.className = 'puppet';
+    puppet.canvas.setAttribute('aria-hidden', 'true');
+    find(root, '.frame').after(puppet.canvas);
     return {
       speaker,
       root,
@@ -105,6 +122,7 @@ export class Stage {
   private drawFace({ speaker, portrait, notes }: Tile, elapsed: number): void {
     const { face, tracking, shownAt } = speaker;
     if (notes.noface.hidden !== (face !== null)) notes.noface.hidden = face !== null;
+    if (this.session.avatars) return speaker.puppet.show(shownAt);
     if (face) portrait.follow(face.points, elapsed);
     const points = this.lines.checked && face ? face.points : null;
     portrait.draw(points, tracking.outline, String(shownAt));

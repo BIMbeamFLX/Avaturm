@@ -77,8 +77,9 @@ matter, the app looks for the bone.
 ## What you see
 
 - The app brings its own camera and light. The background is transparent.
-- The picture is 42 cm high: from 16 cm below the start of the bone `Head` to 25 cm above it. In a wide
-  picture, both shoulders are visible. So the body has to go on for at least 20 cm below the bone.
+- The picture shows 42 cm in height, from 16 cm below the start of the bone `Head` to 25 cm above it,
+  and at least 28 cm in width. In a wide one, both shoulders are visible. A narrow one shows more above
+  the head, and up to 20 cm below the bone. So the body has to go on for at least that far.
 - A material named `Speaker` gets the colour that the speaker has in the app. Use it for a shirt or
   headphones. A texture on it is multiplied with the colour, so keep it bright.
 - Materials are Principled BSDF with colour, metallic, roughness, normal map and alpha. Textures are

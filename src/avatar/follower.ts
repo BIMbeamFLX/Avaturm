@@ -52,6 +52,12 @@ export class Follower {
     }
   }
 
+  /** Be there with the next step, wherever the face is now. */
+  jumpTo(face: { w: ArrayLike<number>; q: Quat }): void {
+    this.goal = face;
+    this.jump = true;
+  }
+
   /** Go on by some seconds. Returns false when there is nothing new to show. */
   step(seconds: number): boolean {
     const { w, q } = this.goal;

@@ -182,6 +182,7 @@ body {
 .score canvas,
 .overview canvas,
 .slot input,
+.puppet,
 .scene,
 .choose input {
   position: absolute;
@@ -416,8 +417,25 @@ body {
   left: 0;
   transition: filter 0.3s;
 }
-.seat[data-heard='false'] .frame {
+.seat[data-heard='false'] :is(.frame, .puppet) {
   filter: saturate(0.4) brightness(0.8);
+}
+[data-shows='avatar'] .frame,
+[data-shows='video'] .puppet {
+  display: none;
+}
+/* A lamp of the speaker's colour behind the head. */
+.puppet {
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in oklab, var(--lamp) 45%, var(--well)),
+    var(--well) 70%
+  );
+}
+/* The figure wears the same colour. */
+[data-shows='avatar'] .names .plate {
+  color: var(--lamp);
+  background: var(--well);
 }
 
 .pick {
@@ -487,10 +505,14 @@ body {
   background: var(--well);
 }
 
-.lines {
+.options {
   position: absolute;
   top: 9px;
   right: 12px;
+  display: flex;
+  gap: 6px;
+}
+.lines {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -524,6 +546,23 @@ body {
 }
 .lines:hover input {
   border-color: var(--bone);
+}
+.views {
+  display: flex;
+  background: var(--wall);
+  border-radius: 3px;
+}
+.views button {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 3px;
+}
+.views [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--bone);
+}
+.views button:not([aria-pressed='true']):hover {
+  background: var(--wall-up);
 }
 
 /* ---------- the panel ---------- */
@@ -789,6 +828,55 @@ input[type='range'] {
 }
 [data-original='on'] .presets {
   opacity: 0.45;
+}
+
+.figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 12px;
+}
+.figure p {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-width: 140px;
+}
+.figure span {
+  color: var(--bone-2);
+}
+.figure b {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.figure button,
+.problem button {
+  height: 30px;
+  padding: 0 11px;
+  box-shadow: inset 0 0 0 1px var(--wall-key);
+}
+.figure button:hover {
+  background: var(--wall-up);
+}
+.problem {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--bone);
+  border-radius: 3px;
+}
+.problem p {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.problem button:hover {
+  background: var(--bone-2);
 }
 
 .angles {
@@ -1626,7 +1714,8 @@ input[type='range'] {
   .original[aria-pressed='true'],
   .presets [aria-checked='true'],
   .tabs [aria-selected='true'],
-  .lines input:checked {
+  .lines input:checked,
+  .views [aria-pressed='true'] {
     color: HighlightText;
     background: Highlight;
     forced-color-adjust: none;

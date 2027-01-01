@@ -8,7 +8,12 @@ const yaw = (degrees: number): Quat => {
   return [0, Math.sin(half), 0, Math.cos(half)];
 };
 const degrees = ([, y, , w]: Quat) => (Math.atan2(y, w) * 360) / Math.PI;
-const face = (t: number, w: number, turn = 0): TrackFrame => ({ t, w: [w], q: yaw(turn), p: [0, 0, 0] });
+const face = (t: number, w: number, turn = 0): TrackFrame => ({
+  t,
+  w: [w],
+  q: yaw(turn),
+  p: [0, 0, 0],
+});
 
 /** Run the screen at 60 Hz up to a moment. */
 const run = (follower: Follower, seconds: number) => {
@@ -45,6 +50,17 @@ describe('Follower', () => {
     expect(shown[1]).toBeGreaterThan(shown[0]!);
     expect(shown[2]).toBeGreaterThan(0.9);
     expect(shown[2]).toBeLessThan(1);
+  });
+
+  test('shows a face of a recording at once and exactly', () => {
+    const follower = new Follower(1);
+    follower.drive(face(0, 1, 20));
+    run(follower, 0.5);
+    follower.jumpTo({ w: [0.25], q: yaw(-30) });
+    expect(follower.step(1 / 60)).toBe(true);
+    expect(follower.weights[0]).toBe(0.25);
+    expect(degrees(follower.turn)).toBeCloseTo(-30, 9);
+    expect(follower.step(1 / 60)).toBe(false);
   });
 
   test('keeps the face through a short gap', () => {

@@ -164,6 +164,7 @@ const KEYS: Record<string, () => unknown> = {
   ArrowRight: () => jump(JUMP_SECONDS),
   Home: () => jump(-Infinity),
   End: () => jump(Infinity),
+  a: () => session.showAvatars(!session.avatars),
   m: () => session.selected && session.setMuted(session.selected, !session.selected.muted),
   s: () => session.selected && session.setSolo(session.selected, !session.selected.solo),
 };

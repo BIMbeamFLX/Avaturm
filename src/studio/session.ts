@@ -26,6 +26,8 @@ export class Session {
   title = '';
   readonly speakers: Speaker[] = [];
   selected: Speaker | null = null;
+  /** The avatars are seen, not the videos. */
+  avatars = false;
   playing = false;
   /** Name of the file that is being opened. One without an index is read to its end for that. */
   opening: string | null = null;
@@ -146,6 +148,7 @@ export class Session {
         };
         if (this.playing || this.time > 0) speaker.seek(this.time);
         this.speakers.push(speaker);
+        this.cast(speaker);
         this.talk = null;
         this.selected ??= speaker;
         if (!speaker.hasSound) this.onmessage(`${name} has no sound this browser can play.`);
@@ -175,6 +178,26 @@ export class Session {
   select(speaker: Speaker): void {
     this.selected = speaker;
     this.onchange();
+  }
+
+  /** Show the avatars of all speakers, or their videos. */
+  showAvatars(on: boolean): void {
+    this.avatars = on;
+    for (const speaker of this.speakers) this.cast(speaker);
+    this.onchange();
+  }
+
+  /** Give a speaker the avatar in a GLB file, or null for the test avatar. */
+  async dress({ puppet }: Speaker, file: File | null): Promise<void> {
+    try {
+      await puppet.load(file);
+      puppet.problem = '';
+      this.showAvatars(true);
+    } catch (e) {
+      const name = file?.name ?? 'The test avatar';
+      puppet.problem = `${name} cannot be used. ${e instanceof Error ? e.message : String(e)}`;
+      this.onchange();
+    }
   }
 
   rename(speaker: Speaker, name: string): void {
@@ -317,6 +340,20 @@ export class Session {
 
   cancelExport(): void {
     this.abort?.abort();
+  }
+
+  /** Put a speaker on the stage as the others are. */
+  private cast(speaker: Speaker): void {
+    speaker.act(this.avatars, this.time);
+    if (!this.avatars) return;
+    speaker.puppet.open().then(
+      () => this.onchange(),
+      (e) => {
+        const reason = e instanceof Error ? e.message : String(e);
+        this.onmessage(`The avatars cannot be shown. ${reason}`);
+        this.showAvatars(false);
+      },
+    );
   }
 
   private seekSound(time: number): void {
