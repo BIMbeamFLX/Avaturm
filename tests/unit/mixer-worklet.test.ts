@@ -1,0 +1,79 @@
+import { beforeEach, expect, test, vi } from 'vitest';
+import { BLOCK, SAMPLE_RATE } from '../../src/audio/format';
+import type { Feed, Status, ToFeeder, ToWorklet } from '../../src/audio/messages';
+
+/** What a browser gives an audio worklet. */
+interface Processor {
+  port: { onmessage: (e: { data: ToWorklet }) => void };
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+}
+
+const LENGTH = 2 * SAMPLE_RATE;
+const sine = (frame: number) => 0.5 * Math.sin((2 * Math.PI * 200 * frame) / SAMPLE_RATE);
+/** The largest step between two samples of that sine. */
+const STEP = (0.5 * 2 * Math.PI * 200) / SAMPLE_RATE;
+
+let create: new () => Processor;
+const reports: Status[] = [];
+
+beforeEach(async () => {
+  reports.length = 0;
+  vi.resetModules();
+  vi.stubGlobal('currentFrame', 0);
+  vi.stubGlobal(
+    'AudioWorkletProcessor',
+    class {
+      port = { postMessage: (status: Status) => void reports.push(status) };
+    },
+  );
+  vi.stubGlobal('registerProcessor', (_: string, type: typeof create) => {
+    create = type;
+  });
+  await import('../../src/audio/mixer-worklet');
+});
+
+/** Play a sine whose feeder delivers 100 ms per call, in the blocks that `delivers` names. */
+function play(delivers: (block: number) => boolean): { sound: number[]; states: string[] } {
+  const processor = new create();
+  const send = (data: ToWorklet) => processor.port.onmessage({ data });
+  let next = Infinity;
+  const feed = {
+    onmessage: (_: { data: Feed }) => {},
+    postMessage: (message: ToFeeder) => {
+      if (message.type === 'start') next = message.at[0]!;
+    },
+  };
+  send({ type: 'open', speakers: 1, feed: feed as unknown as MessagePort });
+  send({ type: 'seek', epoch: 1, position: 0, offsets: [0], length: LENGTH });
+  send({ type: 'play', on: true });
+
+  const sound: number[] = [];
+  const states: string[] = [];
+  for (let block = 0; block < 600; block++) {
+    const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    processor.process([], [[left, right]]);
+    sound.push(...left);
+    states.push(reports.at(-1)!.state);
+    if (!delivers(block) || next >= LENGTH) continue;
+    const pcm = Float32Array.from({ length: 4800 }, (_, i) => sine(next + i));
+    feed.onmessage({ data: { epoch: 1, index: 0, chunk: { start: next, left: pcm, right: pcm } } });
+    next += pcm.length;
+  }
+  return { sound, states };
+}
+
+const largestStep = (sound: readonly number[]) =>
+  sound.reduce((most, x, i) => Math.max(most, Math.abs(x - (sound[i - 1] ?? 0))), 0);
+
+test('a feeder that falters after a jump is not heard', () => {
+  const { sound, states } = play((block) => block < 1 || block > 25);
+  const from = states.indexOf('playing');
+  expect(states.slice(from, from + 300).every((state) => state === 'playing')).toBe(true);
+  expect(largestStep(sound)).toBeLessThan(1.2 * STEP);
+});
+
+test('when sound runs out, it fades and comes back without a click', () => {
+  const { sound, states } = play((block) => block < 8 || block > 300);
+  expect(states.join(' ')).toMatch(/playing waiting.* playing/);
+  expect(largestStep(sound)).toBeLessThan(1.5 * STEP);
+});

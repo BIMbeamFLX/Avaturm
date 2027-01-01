@@ -15,6 +15,10 @@ declare function registerProcessor(name: string, type: new () => AudioWorkletPro
 const REPORT_EVERY = 16;
 /** Starting, stopping and jumping fade over 10 ms, so they do not click. */
 const FADE_PER_FRAME = 1 / (0.01 * SAMPLE_RATE);
+/** A start waits for this much sound. With less, a slow moment of the feeder is heard as a gap. */
+const START_FRAMES = 0.1 * SAMPLE_RATE;
+/** With less than this left, the sound fades out before it breaks off: the fade, and one block. */
+const FADE_OUT_FRAMES = 0.01 * SAMPLE_RATE + BLOCK;
 
 type Seek = Extract<ToWorklet, { type: 'seek' }>;
 
@@ -42,8 +46,10 @@ class StudioProcessor extends AudioWorkletProcessor {
     if (!left || !right) return true;
     if (this.jump && this.gain === 0) this.seek(this.jump);
 
-    const running = this.wanted && !this.jump;
-    let state: PlayState = 'paused';
+    const wanted = this.wanted && !this.jump;
+    const needed = this.state === 'playing' ? FADE_OUT_FRAMES : START_FRAMES;
+    const running = wanted && this.mixer.buffered() >= needed;
+    let state: PlayState = wanted ? 'waiting' : 'paused';
     if (running || this.gain > 0) {
       const position = this.mixer.position;
       const heard = this.mixer.process(left, right);
