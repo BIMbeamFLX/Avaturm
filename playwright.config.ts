@@ -18,7 +18,7 @@ export default defineConfig({
     { name: 'firefox', use: devices['Desktop Firefox'], workers: 1 },
   ],
   webServer: {
-    command: `npx vite preview --port ${port} --strictPort`,
+    command: `npx vite preview --port ${port} --strictPort --bypass-lock`,
     url: `http://localhost:${port}`,
     timeout: 20_000,
     reuseExistingServer: false,
