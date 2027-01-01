@@ -26,7 +26,7 @@ vi.mock('mediabunny', () => ({
   ALL_FORMATS: [],
   BlobSource: class {},
   Input: class {
-    getPrimaryVideoTrack = async () => ({});
+    getPrimaryVideoTrack = async () => ({ getDecoderConfig: async () => ({}) });
   },
   EncodedPacketSink: class {
     async getKeyPacket(t: number, options?: { verifyKeyPackets?: boolean }) {
@@ -77,6 +77,7 @@ beforeEach(async () => {
   vi.stubGlobal('self', {
     postMessage: (data: unknown) => queueMicrotask(() => worker.onmessage({ data })),
   });
+  vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: true }) });
   vi.stubGlobal(
     'OffscreenCanvas',
     class {

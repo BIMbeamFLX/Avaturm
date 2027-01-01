@@ -7,9 +7,9 @@ import {
   Input,
   type InputVideoTrack,
   type VideoSample,
-  VideoSampleSink,
 } from 'mediabunny';
 import { onlyDamage, packetBehind } from '../file/packets';
+import { openPictures } from '../file/pictures';
 import { BLENDSHAPE_NAMES } from './blendshapes';
 import { serializeFrames, type TrackFrame } from './format';
 import type { FrameBatch } from './live';
@@ -142,7 +142,7 @@ async function* picturesOf(
   let failedAt = -Infinity;
   while (start < to) {
     try {
-      for await (const sample of new VideoSampleSink(video).samples(start, to)) {
+      for await (const sample of (await openPictures(video)).samples(start, to)) {
         last = sample.timestamp;
         yield sample;
       }

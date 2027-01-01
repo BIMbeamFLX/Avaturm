@@ -66,8 +66,10 @@ tracks are one file per speaker: if the browser asks whether it may download sev
   people who talk for an hour at 25 pictures per second are 270,000 pictures: 50 or 100 minutes.
   You can listen and work on the voices meanwhile, but the page has to stay open.
 - **The export takes time, too.** 42 minutes with three changed voices took 5½ minutes there.
-- **Four videos in 1920 × 1080** play smoothly in Firefox, but there is nothing to spare. An episode
-  of 42 minutes with three speakers needed 1.5 GB of memory.
+- **Four videos in 1920 × 1080** play smoothly in Chromium. Firefox showed 10 to 25 pictures per
+  second of each, and fewer while faces were tracked.
+- **Tracking takes memory.** Chromium needed 2.3 GB for three videos in 960 × 540, 3 to 4 GB for
+  four in 1920 × 1080 and 5.5 GB for one in 3840 × 2160. The length hardly matters.
 - **Recordings made in a browser** have no index as WebM. Such a file is read once when you add it:
   a gigabyte took 4 to 7 seconds from a fast SSD.
 - **Damaged recordings** go on behind the damage. In between it is silent, and the app says how many
@@ -90,7 +92,8 @@ Chrome and Edge are Chromium browsers.
 
 What a recording may contain depends on the browser. H.264, VP9, AV1, AAC, Opus and MP3 worked in
 all of them, with one exception: Firefox on Linux could not read H.264 on a system without FFmpeg.
-HEVC only worked in Chrome and Edge on Windows. When a browser cannot read a file, the app says so.
+HEVC only worked in Chrome and Edge on Windows, where the graphics card has to decode it. When a
+browser cannot read a file, the app says so.
 Recordings that Chromium (WebM, MP4) and Firefox (WebM) had made themselves played in both.
 
 ## Nothing leaves your computer
@@ -126,7 +129,7 @@ browsers are read once more when they are opened, to give them an index.
 | [`src/voice`](src/voice) | The voice changer: pitch and formants ([`pitch/`](src/voice/pitch)), robot, radio, room |
 | [`src/audio`](src/audio) | Decodes, resamples and mixes all speakers. Playing and exporting use the same mixer, so they sound the same. |
 | [`src/video`](src/video) | Shows the pictures that belong to the sound that is heard |
-| [`src/file`](src/file) | Finds the way through recordings that are damaged or have no index |
+| [`src/file`](src/file) | Opens the pictures of recordings and finds the way through those that are damaged or have no index |
 | [`src/studio`](src/studio) | The speakers, the playhead and what is running |
 | [`src/ui`](src/ui) | The page |
 

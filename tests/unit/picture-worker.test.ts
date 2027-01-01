@@ -13,7 +13,7 @@ vi.mock('mediabunny', () => {
     ALL_FORMATS: [],
     BlobSource: class {},
     Input: class {
-      getPrimaryVideoTrack = async () => ({});
+      getPrimaryVideoTrack = async () => ({ getDecoderConfig: async () => ({}) });
     },
     EncodedPacketSink: class {
       getPacket = async () => packet(LENGTH - 1);
@@ -32,6 +32,7 @@ vi.mock('mediabunny', () => {
     },
   };
 });
+vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: true }) });
 vi.stubGlobal(
   'OffscreenCanvas',
   class {

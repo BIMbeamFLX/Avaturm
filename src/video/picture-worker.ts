@@ -4,9 +4,10 @@ import {
   EncodedPacketSink,
   Input,
   type VideoSample,
-  VideoSampleSink,
+  type VideoSampleSink,
 } from 'mediabunny';
 import { packetBehind } from '../file/packets';
+import { openPictures } from '../file/pictures';
 
 /** Page to worker. Times are seconds in the file. */
 export type ToPictures =
@@ -65,7 +66,7 @@ async function openSinks(file: File): Promise<Awaited<typeof sinks>> {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new Error('The file has no picture.');
-  return { pictures: new VideoSampleSink(track), packets: new EncodedPacketSink(track) };
+  return { pictures: await openPictures(track), packets: new EncodedPacketSink(track) };
 }
 
 /** One decoder at a time. A jump that has started shows its picture before the next one starts. */

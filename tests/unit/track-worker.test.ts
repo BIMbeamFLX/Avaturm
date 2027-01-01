@@ -48,6 +48,8 @@ vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => {
   setImmediate(then);
 });
 
+vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: true }) });
+
 vi.mock('mediabunny', () => {
   const indexAt = (t: number) => TIMES.findLastIndex((time) => time <= t + 1e-9);
   const keyAt = (i: number) =>
@@ -62,6 +64,7 @@ vi.mock('mediabunny', () => {
         determinePacketType: async ({ sequenceNumber }: { sequenceNumber: number }) =>
           sequenceNumber === falseKey ? 'delta' : 'key',
         canDecode: async () => canDecode,
+        getDecoderConfig: async () => ({}),
       });
       [Symbol.dispose]() {}
     },
