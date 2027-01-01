@@ -1,4 +1,7 @@
-Avaturm is built with these open-source parts. Their licences are below.
+Avaturm
+    Copyright (c) 2026 BIMbeamFLX. MIT licence, below
+
+It is built with these open-source parts. Their licences are below, too.
 
 @mediapipe/tasks-vision 0.10.35, the face tracker, and its model face_landmarker.task
     Copyright The MediaPipe Authors. Apache License 2.0
@@ -693,10 +696,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ================================================================================
 
-three.js
+Avaturm and three.js
 
 The MIT License
 
+Copyright (c) 2026 BIMbeamFLX
 Copyright © 2010-2026 three.js authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
