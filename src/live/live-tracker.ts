@@ -92,6 +92,8 @@ export class LiveTracker {
       this.watch();
       this.pictures++;
       this.waiting?.picture.close();
+      // Chromium may have none to give for a moment. Then no closed one must be left here.
+      this.waiting = null;
       const picture = new VideoFrame(this.video);
       this.waiting = { picture, t: now / 1000, taken: captureTime ?? now };
       this.look();

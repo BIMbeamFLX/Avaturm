@@ -131,6 +131,23 @@ describe('LiveTracker', () => {
     expect(tracker.pictures).toBe(5);
   });
 
+  it('goes on when the browser has no picture to give', () => {
+    ready();
+    video.show(1000);
+    video.show(1033);
+    const none = () => {
+      throw new Error('Invalid source state');
+    };
+    vi.stubGlobal('VideoFrame', vi.fn(none));
+    expect(() => video.show(1066)).toThrow('Invalid source state');
+    vi.stubGlobal('VideoFrame', FakePicture);
+    // The one that waited is closed, and nobody can look at it.
+    worker().answer();
+    expect(worker().looked).toEqual([1]);
+    video.show(1100);
+    expect(worker().looked).toEqual([1, 1.1]);
+  });
+
   it('knows when the tracker is loaded, also while a new one is', () => {
     expect(tracker.loaded).toBe(false);
     ready();
