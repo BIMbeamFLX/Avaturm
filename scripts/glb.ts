@@ -186,7 +186,8 @@ function writeMesh(mesh: Mesh, origin: Vec, material: number, bin: Binary): obje
     faces.push(...own.map((i) => i + points.length));
     points.push(...base);
     directions.push(...straight.map(unit));
-    colours.push(...part.colours.flatMap((c) => [...c.map((x) => Math.round(linear(x) * 255)), 255]));
+    const byte = (x: number) => Math.round(linear(x) * 255);
+    colours.push(...part.colours.flatMap((c) => [...c.map(byte), 255]));
   }
 
   const attributes: Record<string, number> = {

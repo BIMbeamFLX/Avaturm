@@ -46,7 +46,8 @@ describe('checkAvatar', () => {
 
   test('needs every single shape', () => {
     for (const name of BLENDSHAPE_NAMES) {
-      expect(problems((gltf) => rename(gltf, name, 'x'))).toEqual([`The shape ${name} is missing.`]);
+      const found = problems((gltf) => rename(gltf, name, 'x'));
+      expect(found).toEqual([`The shape ${name} is missing.`]);
     }
   });
 
@@ -92,7 +93,8 @@ test('a face that does not turn with the head is noticed', () => {
   expect(problems(aside)).toEqual(problem);
   const skinned = (joints: string[]) => (gltf: Gltf) => {
     aside(gltf);
-    gltf.skins!.push({ joints: joints.map((j) => gltf.nodes!.findIndex(({ name }) => name === j)) });
+    const node = (name: string) => gltf.nodes!.findIndex((n) => n.name === name);
+    gltf.skins!.push({ joints: joints.map(node) });
     gltf.nodes!.find(({ name }) => name === 'Face')!.skin = 1;
   };
   expect(problems(skinned(['Body']))).toEqual(problem);
@@ -103,7 +105,9 @@ test('the head is the bone, not an object with the same name', () => {
   const armature = (bone: string): Gltf => ({
     nodes: [{ name: 'Head', children: [1, 2] }, { name: bone }, { name: 'Face', mesh: 0, skin: 0 }],
     skins: [{ joints: [1] }],
-    meshes: [{ primitives: [{ targets: [{ POSITION: 0 }] }], extras: { targetNames: ['jawOpen'] } }],
+    meshes: [
+      { primitives: [{ targets: [{ POSITION: 0 }] }], extras: { targetNames: ['jawOpen'] } },
+    ],
   });
   expect(findHead(armature('Head'))).toBe(1);
   expect(findHead(armature('head'))).toBe(-1);
@@ -115,7 +119,7 @@ test('the head is the bone, not an object with the same name', () => {
 
 test.each([
   ['nothing', new Uint8Array(), 'It is not a GLB file.'],
-  ['a web page', new TextEncoder().encode('<!doctype html><title>x</title>'), 'It is not a GLB file.'],
+  ['a web page', new TextEncoder().encode('<!doctype html><p>Hello</p>'), 'It is not a GLB file.'],
   ['half a file', file.slice(0, 5000), 'The end of the file is missing.'],
   ['a file with a hole', file.slice().fill(0, 2000, 3000), 'The file is damaged.'],
 ])('%s is refused', (_, bytes, message) => {
@@ -124,8 +128,9 @@ test.each([
 
 test('the document names the same shapes', () => {
   const text = readFileSync('docs/avatar-contract.md', 'utf8');
-  const shapes = (part: string) => [...part.matchAll(/\b(?:brow|cheek|eye|jaw|mouth|nose)[A-Z]\w*/g)];
-  const table = text.split('\n').filter((line) => /^\| `(brow|cheek|eye|jaw|mouth|nose)/.test(line));
+  const shape = /\b(?:brow|cheek|eye|jaw|mouth|nose)[A-Z]\w*/g;
+  const shapes = (part: string) => [...part.matchAll(shape)];
+  const table = text.split('\n').filter((line) => line.replace('| `', '').search(shape) === 0);
   const script = /```python\n([^]*?)```/.exec(text)![1]!;
   for (const part of [table.map((line) => line.split('|')[1]).join(), script]) {
     expect(shapes(part).map(String).sort()).toEqual([...BLENDSHAPE_NAMES].sort());

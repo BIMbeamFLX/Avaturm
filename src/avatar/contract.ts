@@ -71,8 +71,8 @@ function faceFollows({ nodes = [], skins = [], meshes = [] }: Gltf, head: number
 }
 
 /**
- * The node that turns the head. Armatures and meshes are often called like the bone. They count only
- * if there is no such bone and they carry the face.
+ * The node that turns the head. Armatures and meshes are often called like the bone. They count
+ * only if there is no such bone and they carry the face.
  */
 export function findHead(file: Gltf): number {
   const bones = bonesOf(file);
@@ -85,7 +85,8 @@ export function checkAvatar(file: Gltf): string[] {
   const problems: string[] = [];
   const packed = (file.extensionsUsed ?? []).flatMap((name) => COMPRESSION[name] ?? []);
   if (packed.length) {
-    problems.push(`It is compressed with ${[...new Set(packed)].join(' and ')}. Export it without.`);
+    const how = [...new Set(packed)].join(' and ');
+    problems.push(`It is compressed with ${how}. Export it without.`);
   }
   if ([...(file.buffers ?? []), ...(file.images ?? [])].some(({ uri }) => uri !== undefined)) {
     problems.push('Parts of it are in other files. Export it as one .glb file.');
@@ -106,7 +107,9 @@ export function checkAvatar(file: Gltf): string[] {
   } else if (gaps.length) {
     const list = gaps.map((name) => missing(name, names)).join(', ');
     problems.push(
-      gaps.length === 1 ? `The shape ${list} is missing.` : `${gaps.length} shapes are missing: ${list}.`,
+      gaps.length === 1
+        ? `The shape ${list} is missing.`
+        : `${gaps.length} shapes are missing: ${list}.`,
     );
   }
   if (head >= 0 && names.length && !faceFollows(file, head)) {

@@ -77,7 +77,8 @@ describe('poseAngles', () => {
 });
 
 test('anglesPose is the way back from poseAngles', () => {
-  for (const [yaw, pitch, roll] of [[0, 0, 0], [30, -20, 10], [-75, 60, -45], [120, 5, 170]] as const) {
+  for (const angles of ['0 0 0', '30 -20 10', '-75 60 -45', '120 5 170']) {
+    const [yaw, pitch, roll] = angles.split(' ').map(Number) as [number, number, number];
     const back = poseAngles(anglesPose(yaw, pitch, roll));
     [back.yaw, back.pitch, back.roll].forEach((x, i) =>
       expect(x).toBeCloseTo([yaw, pitch, roll][i]!, 9),
