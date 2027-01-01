@@ -68,6 +68,10 @@ tracks are one file per speaker: if the browser asks whether it may download sev
 - **The export takes time, too.** 42 minutes with three changed voices took 5½ minutes there.
 - **Four videos in 1920 × 1080** play smoothly in Firefox, but there is nothing to spare. An episode
   of 42 minutes with three speakers needed 1.5 GB of memory.
+- **Recordings made in a browser** have no index as WebM. Such a file is read once when you add it:
+  a gigabyte took 4 to 7 seconds from a fast SSD.
+- **Damaged recordings** play as far as they can. Sound that cannot be decoded stays silent, and the
+  app says how many seconds are missing. Firefox covers up damaged AAC by itself and says nothing.
 - **One microphone per person.** Two voices in one recording sound rough when they are changed, and
   a strong echo gets lost.
 - **Not tried with real people yet.** All tests use drawn faces and computer voices.
@@ -86,6 +90,7 @@ Chrome and Edge are Chromium browsers.
 What a recording may contain depends on the browser. H.264, VP9, AV1, AAC, Opus and MP3 worked in
 all of them, with one exception: Firefox on Linux could not read H.264 on a system without FFmpeg.
 HEVC only worked in Chrome and Edge on Windows. When a browser cannot read a file, the app says so.
+Recordings that Chromium (WebM, MP4) and Firefox (WebM) had made themselves played in both.
 
 ## Nothing leaves your computer
 
