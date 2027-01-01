@@ -6,7 +6,7 @@ const port = Number(process.env.E2E_PORT ?? 4173);
 export default defineConfig({
   testDir: 'tests/e2e',
   outputDir: `test-results/${port}`,
-  timeout: 60_000,
+  timeout: 120_000,
   fullyParallel: true,
   workers: 3,
   forbidOnly: !!process.env.CI,

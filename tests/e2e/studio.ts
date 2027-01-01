@@ -9,8 +9,9 @@ export async function openStudio(page: Page, recordings: Recording[], query = ''
   await expect(page.locator('#heads li')).toHaveCount(recordings.length);
 }
 
+/** Takes seconds, but a minute in the GPU mode on a computer without a graphics card. */
 export async function waitUntilTracked(page: Page): Promise<void> {
-  await expect(page.locator('#save')).toHaveText('Save face tracks', { timeout: 45_000 });
+  await expect(page.locator('#save')).toHaveText('Save face tracks', { timeout: 100_000 });
 }
 
 /** Seconds at which the playhead stands. */
