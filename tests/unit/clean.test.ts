@@ -60,6 +60,16 @@ describe('cleanFace', () => {
     [yaw, pitch, roll].forEach((x, i) => expect(x).toBeCloseTo([25, -10, 5][i]!, 4));
   });
 
+  test('shuts an eye when the tracker sees it half shut', () => {
+    const lids = (eyeBlinkLeft: number, eyeBlinkRight: number) => {
+      const weights = { eyeBlinkLeft, eyeBlinkRight };
+      const { w } = cleanFace(trackOf(times(4), () => ({ weights })), 2);
+      return Object.keys(weights).map((name) => w[BLENDSHAPE_NAMES.indexOf(name as 'jawOpen')]!);
+    };
+    expect(lids(0.15, 0.55)).toEqual([0, 1]);
+    expect(lids(0.35, 0.44)).toEqual([expect.closeTo(0.5, 1), expect.closeTo(0.8, 1)]);
+  });
+
   test('takes out at least half of the trembling', () => {
     let seed = 1;
     const noise = () => {

@@ -26,11 +26,22 @@ const SPEED_HZ = 1;
 /** Degrees that count as much as a whole weight. */
 const TURN = 40;
 
+/**
+ * What the tracker says about an open eye and about a shut one. It never comes near 1: the blinks
+ * in the demo videos reach 0.27 to 0.77.
+ */
+const LID = { open: 0.2, shut: 0.5 };
+const LIDS = [BLENDSHAPE_NAMES.indexOf('eyeBlinkLeft'), BLENDSHAPE_NAMES.indexOf('eyeBlinkRight')];
+
 const SHAPES = BLENDSHAPE_NAMES.length;
 /** All weights, and then yaw, pitch and roll. */
 const SIZE = SHAPES + 3;
-const valueOf = ({ weights, angles }: Seen, i: number) =>
-  i < SHAPES ? weights[i]! / 255 : angles[i - SHAPES]! / TURN;
+function valueOf({ weights, angles }: Seen, i: number): number {
+  if (i >= SHAPES) return angles[i - SHAPES]! / TURN;
+  const weight = weights[i]! / 255;
+  if (!LIDS.includes(i)) return weight;
+  return Math.min(1, Math.max(0, (weight - LID.open) / (LID.shut - LID.open)));
+}
 
 /** How much of the way to a new value a filter goes in some seconds. */
 const share = (hz: number, seconds: number) => 1 / (1 + 1 / (2 * Math.PI * hz * seconds));
@@ -68,9 +79,9 @@ const ease = (x: number) => x * x * (3 - 2 * x);
 
 /**
  * The face at a moment of a recording, as an avatar shows it: without trembling, without short
- * gaps, and at rest where nobody is seen. It needs what comes before and after, so it is not for
- * live pictures. The same track and moment always give the same face, in the studio and in an
- * export.
+ * gaps, with lids that shut, and at rest where nobody is seen. It needs what comes before and
+ * after, so it is not for live pictures. The same track and moment always give the same face, in
+ * the studio and in an export.
  */
 export function cleanFace(track: LiveTrack, time: number): Pick<TrackedFrame, 'w' | 'q'> {
   const reach = BRIDGE + REACH;
