@@ -35,15 +35,19 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 - **L2** Asking must end when the browser hands over the webcam. `Stop the webcam` must work in Asking.
   The tracker loads from the click on, and Loading lasts until it is there. *Firefox's prompt never
   closes itself.*
-- **L3** Looking must last until the first result. Every result then sets the state: a face gives
-  Following, none gives No face.
+- **L3** Looking must last until the first result. From then on a face gives Following, and none for
+  0.5 s No face. *Short gaps are mostly mistakes. With something before the mouth, as a microphone is,
+  the note came up to 25 times in 5 s.*
 - **L4** After 1 s without a result the avatar must be driven once with `w: null` and the clock of the
-  page as `t`. The state is then No picture if the webcam has sent none for 1 s, else Looking. Only
-  time in which the page is drawn counts. The next result ends it. *A frozen avatar looks like a
-  working one, whatever the cause. Firefox does not report a webcam that stalls.*
+  page as `t`. The state is then No picture if the webcam has been on and has sent none for 1 s, also
+  while the tracker loads, else Looking. Only time in which the page is drawn counts. The next result
+  ends it. *A frozen avatar looks like a working one, whatever the cause. Firefox does not report a
+  webcam that stalls.*
 - **L5** `Stop the webcam` and every failure must lead to Off, another webcam in the list to Asking.
-- **L6** The live view must be shown in all states but Off, the studio and its sign only in Off. On the
-  way in the focus must move to `Stop the webcam`. Studio keys and dropped files do nothing.
+  A double click on Stop must not start the playback. *In the studio, `Play` has the same place.*
+- **L6** The live view must be shown in all states but Off, the studio and its sign only in Off. Studio
+  keys and dropped files do nothing. With the keyboard, the focus must move to `Stop the webcam`; after
+  a click with the mouse it must not. *Space is the studio's key to play, and would press Stop.*
 - **L7** The tiles must have the same width and height, side by side, webcam left, at 1024 x 640 and
   1920 x 1080 CSS pixels and after a resize. The picture covers its tile, cut, never stretched.
 - **L8** Until `load` has resolved, the avatar tile must say `Loading the avatar`.
@@ -52,7 +56,7 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 - **L10** `Face lines` must be on at first and show or hide the outline of the face on the webcam tile.
 - **L11** Once per second a line must read `<n> pictures per second, <m> ms in the page`: the results
   that the avatar has drawn in that second and their mean page delay (L28). It reads
-  `0 pictures per second` without one and is empty in Asking.
+  `0 pictures per second` without one and is empty in Asking. Time in the background is left out.
 
 ## Camera
 
@@ -63,10 +67,12 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
   track before it is asked for. A webcam handed over after Off or another choice must be stopped at
   once and never shown; a rejection then is ignored. *Two webcams at once are untested. The price: in
   Firefox another webcam asks again, and a refusal there ends the live mode.*
-- **L15** The list must be read once a webcam is on and again on `devicechange`. It marks the one in
-  use, from the settings of the track. One without a name is `Webcam <n>`.
+- **L15** The list must be read once a webcam is on, whether it sends pictures or not, and again on
+  `devicechange`. It marks the one in use, from the settings of the track. One without a name is
+  `Webcam <n>`.
 - **L16** A hidden page must leave the webcam on. Pictures that still come are tracked as usual. *Stop
-  is the one off to learn. Chromium sends none to a hidden or covered window, Firefox a few.*
+  is the one off to learn. A tab in the background got none in Chromium, and the avatar went on at once
+  when it was back. The Firefox for tests cannot hide a page.*
 
 ## Tracking
 
@@ -101,8 +107,8 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 - **L25** `drive` must be called once per result, in order, and by L4 and L24, never before `load` has
   resolved. From then on `draw` must be called in animation frames, at most once per 13 ms, while the
   live view is shown. *Drawing in every frame of a 240 Hz screen added 9 ms of delay.*
-- **L26** The frame is the result after the neutral face (L31), never mirrored. Its `t` rises, except
-  by L24 and for a result that comes after L4.
+- **L26** The frame is the result after L31 and L41, never mirrored. Its `t` rises, except by L24 and
+  for a result that comes after L4.
 - **A1** `drive` only stores. `draw` shows what was driven, in the same call if 13 ms have passed on
   the clock that it is given. Both together take at most 8 ms at the 90th percentile.
 - **A2** Smoothing looks forwards only and adds at most 30 ms, at mouth and head. Known: 11 to 17 ms.
@@ -132,20 +138,26 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
 | Firefox, while two recordings are tracked | all of 21 per second | 31 / 48 ms |
 | Chromium, while other programs use the graphics card | 91 % of 25 per second | 72 / 105 ms |
 
-From the click to the first drawn face: 0.8 s in Chromium, 1.0 s in Firefox. One `draw`: below 1 ms.
+From the click to the first drawn face: 0.8 s in Chromium, 1.0 s in Firefox. One `draw` took 0.4 ms in
+Chromium and 1 ms in Firefox at the 90th percentile.
 
-## Neutral face
+## From the tracker to the avatar
 
 - **L31** With a neutral face, a weight `v` with rest `r` must become
   `min(1, max(0, v - r) * min(2, 1/(1-r)))` and the rotation `inverse(neutral.q) * q`. Without one,
-  frames pass unchanged. *A webcam above the screen sees a head that looks down.*
+  both pass unchanged. *A webcam above the screen sees a head that looks down.*
+- **L41** `eyeBlinkLeft` and `eyeBlinkRight` must become `min(1, max(0, v - o) / 0.3)` instead, with
+  `o = max(0.2, r)`. *The tracker never says 1 for a shut eye, and the avatar would not shut its own.
+  [VMagicMirror](https://github.com/malaybaku/VMagicMirror) uses the same tracker and takes 0.2 for
+  open and 0.5 for shut; its manual calls 0 to 0.3 and 0.4 to 0.7 typical. Two photos of open eyes
+  gave 0 to 0.21.*
 - **L32** `Set neutral face` must count `Look straight ahead: 3`, `2`, `1` on the button, one per
   second; a click starts it again. Then it takes the frames with a face from the last 0.5 s of `t`:
-  the median of each weight (a blink lifts the mean) and the normalised sum of the rotations, signs
-  equal. With 3 or more it says `Neutral face is set`, with fewer `No face, try again`, old one kept.
+  the median of each weight (a blink lifts the mean) and the normalised sum of the rotations.
+  With 3 or more it says `Neutral face is set`, with fewer `No face, try again`, old one kept.
   The text stands on the button until the next click. *With 2, a blink could be the median.*
-- **L33** The button must be disabled in Asking. Stop and another webcam end the countdown and the
-  neutral face.
+- **L33** The button must be disabled in Asking, and look like it. Stop and another webcam end the
+  countdown and the neutral face.
 
 ## When something goes wrong
 
@@ -163,7 +175,7 @@ From the click to the first drawn face: 0.8 s in Chromium, 1.0 s in Firefox. One
 - **L34** Each row must stop the webcam, lead to Off and show exactly its text as one message, in
   Asking too. Afterwards the entry buttons must work without a reload.
 - **L35** The message must not time out. It goes with a click on it, with the next one, or when a
-  webcam is on. *To allow a webcam, people may have to leave the page.*
+  webcam is asked for again. *To allow a webcam, people may have to leave the page.*
 
 ## Privacy
 
@@ -178,13 +190,14 @@ From the click to the first drawn face: 0.8 s in Chromium, 1.0 s in Firefox. One
 
 ## How each requirement is checked
 
-All browser tests run in Chromium and Firefox. In most, a drawn face replaces the webcam: it writes
-down every request, refuses it with each name, waits, freezes and can be unplugged.
+The browser tests run in Chromium and Firefox, that of a denied webcam only in Chromium. In most, a
+drawn face replaces the webcam: it writes down every request, refuses it with each name, waits,
+freezes and can be unplugged.
 
 | Check | Requirements |
 |---|---|
 | `tests/unit/live-tracker.test.ts`, `live-worker.test.ts`: fake worker, video and tracker | L17 to L23 |
-| `tests/unit/neutral.test.ts`, `camera.test.ts` | L13, L15, L31, L32, texts of L34 |
+| `tests/unit/neutral.test.ts`, `camera.test.ts` | L13, L15, L31, L32, L41, texts of L34 |
 | `tests/e2e/live.spec.ts`: drawn webcam, most with a fake avatar that writes down every call | L1 to L15, L22 to L26, L32 to L39 |
 | The same, with the real avatar: its picture changes when the drawn jaw opens | the goal, L7, L11 |
 | `tests/e2e/webcam-request.spec.ts`: the webcam that each browser has for tests | L2, L13, L37 |
