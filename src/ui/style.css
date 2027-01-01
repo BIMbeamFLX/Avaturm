@@ -421,7 +421,7 @@ body {
   filter: saturate(0.4) brightness(0.8);
 }
 [data-shows='avatar'] .frame,
-[data-shows='video'] .puppet {
+.seat:not([data-shows='avatar']) .puppet {
   display: none;
 }
 /* A lamp of the speaker's colour behind the head. */

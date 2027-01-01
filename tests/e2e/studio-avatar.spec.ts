@@ -141,10 +141,15 @@ test('the avatar does what the recording does, when it is heard', async ({
   expect(problems).toEqual([]);
 });
 
-test('the video rests behind the avatar, and comes back where the playhead is', async ({
+test('the video goes on until the avatar is there, and the avatar until the video is back', async ({
   page,
   context,
 }) => {
+  const there = Promise.withResolvers<void>();
+  await page.route('**/test-avatar.glb', async (route) => {
+    await there.promise;
+    await route.continue();
+  });
   await openStudio(page, [await makeRecording(context, 'anna.webm')]);
   // The left cheek in the picture until 2 s, and background from then on.
   const isSkin = async () => {
@@ -155,23 +160,42 @@ test('the video rests behind the avatar, and comes back where the playhead is', 
   const { width } = (await score.boundingBox())!;
   const jump = (time: number) =>
     score.click({ position: { x: 14 + (width - 28) * (time / CLIP_SECONDS), y: 10 } });
-  await jump(2.6);
-  await expect.poll(isSkin).toBe(false);
-  await jump(0.5);
-  await expect.poll(isSkin).toBe(true);
-
   const show = (name: string) =>
     page.locator('#views').getByRole('button', { name, exact: true });
+  const seat = page.locator('.seat');
+  await jump(2.6);
+  await expect.poll(isSkin).toBe(false);
+  await jump(1.5);
+  await expect.poll(isSkin).toBe(true);
+
+  await page.keyboard.press(' ');
   await show('Avatar').click();
   await expect(show('Avatar')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.seat')).toHaveAttribute('data-shows', 'avatar');
-  await jump(2.6);
-  await page.waitForTimeout(500);
-  expect(await isSkin()).toBe(true);
-
-  await show('Video').click();
-  await expect(page.locator('.frame')).toBeVisible();
   await expect.poll(isSkin).toBe(false);
+  await expect(seat).toHaveAttribute('data-shows', 'video');
+  await page.keyboard.press(' ');
+  there.resolve();
+  await expect(seat).toHaveAttribute('data-shows', 'avatar');
+
+  // Behind the avatar, the video rests.
+  await jump(0.5);
+  await page.waitForTimeout(500);
+  expect(await isSkin()).toBe(false);
+
+  // When it is seen again, it has the picture of this moment already.
+  const atSwitch = page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('.frame canvas:not(.outline)')!;
+    const { promise, resolve } = Promise.withResolvers<number[]>();
+    new MutationObserver(() => {
+      resolve([...canvas.getContext('2d')!.getImageData(240, 260, 1, 1).data]);
+    }).observe(document.querySelector('.seat')!, { attributeFilter: ['data-shows'] });
+    return promise;
+  });
+  await show('Video').click();
+  const [r, , b] = await atSwitch;
+  expect(r).toBeGreaterThan(b! + 20);
+  await expect(seat).toHaveAttribute('data-shows', 'video');
+  await expect(page.locator('.frame')).toBeVisible();
 });
 
 test('a speaker gets an avatar from a file, or hears why it does not fit', async ({

@@ -40,7 +40,12 @@ const speaker = (file: File) =>
     solo: false,
     voice: { ...NATURAL },
     tracking: { step: 'running', progress: 0, saved: false, begun: Number.POSITIVE_INFINITY },
-    puppet: { problem: '', open: vi.fn(async () => {}), load: vi.fn(async () => {}) },
+    puppet: {
+      problem: '',
+      ready: false,
+      open: vi.fn(async () => {}),
+      load: vi.fn(async () => {}),
+    },
     act: vi.fn(),
     seek: vi.fn(),
     tick: vi.fn(),
@@ -153,6 +158,17 @@ describe('avatars', () => {
     for (const { act } of session.speakers) expect(act).toHaveBeenLastCalledWith(false, 3);
   });
 
+  it('lets the video go on until the avatar is there', async () => {
+    await session.add([anna]);
+    const [{ act, puppet }] = session.speakers as [Speaker];
+    const there = Promise.withResolvers<void>();
+    vi.mocked(puppet.open).mockReturnValue(there.promise);
+    session.showAvatars(true);
+    expect(act).not.toHaveBeenCalledWith(true, expect.anything());
+    there.resolve();
+    await vi.waitFor(() => expect(act).toHaveBeenLastCalledWith(true, 0));
+  });
+
   it('goes back to the videos when they cannot be shown', async () => {
     await session.add([anna]);
     const [{ act, puppet }] = session.speakers as [Speaker];
@@ -176,6 +192,25 @@ describe('avatars', () => {
     expect(who.puppet.load).toHaveBeenLastCalledWith(file);
     expect(who.puppet.problem).toBe('');
     expect(session.avatars).toBe(true);
+  });
+
+  it('leaves the videos alone when somebody decides for them while a file is loaded', async () => {
+    await session.add([anna, jonas]);
+    const [first, second] = session.speakers as [Speaker, Speaker];
+    const load = async ({ puppet }: Speaker, meanwhile: () => void) => {
+      const loaded = Promise.withResolvers<void>();
+      vi.mocked(puppet.load).mockReturnValueOnce(loaded.promise);
+      const dressed = session.dress(first, new File([], 'robot.glb'));
+      meanwhile();
+      loaded.resolve();
+      await dressed;
+    };
+    session.showAvatars(true);
+    await load(first, () => session.showAvatars(false));
+    expect(session.avatars).toBe(false);
+    await load(first, () => session.remove(first));
+    expect(session.avatars).toBe(false);
+    expect(second.act).not.toHaveBeenLastCalledWith(true, expect.anything());
   });
 });
 

@@ -188,16 +188,20 @@ export class Session {
   }
 
   /** Give a speaker the avatar in a GLB file, or null for the test avatar. */
-  async dress({ puppet }: Speaker, file: File | null): Promise<void> {
+  async dress(speaker: Speaker, file: File | null): Promise<void> {
+    const { puppet } = speaker;
+    const { avatars } = this;
     try {
       await puppet.load(file);
       puppet.problem = '';
-      this.showAvatars(true);
+      // Whoever has gone back to the videos in the meantime wants to see them.
+      const isWanted = this.speakers.includes(speaker) && this.avatars === avatars;
+      if (isWanted) return this.showAvatars(true);
     } catch (e) {
       const name = file?.name ?? 'The test avatar';
       puppet.problem = `${name} cannot be used. ${e instanceof Error ? e.message : String(e)}`;
-      this.onchange();
     }
+    this.onchange();
   }
 
   rename(speaker: Speaker, name: string): void {
@@ -342,12 +346,13 @@ export class Session {
     this.abort?.abort();
   }
 
-  /** Put a speaker on the stage as the others are. */
+  /** Put a speaker on the stage as the others are. The video goes on until the avatar is there. */
   private cast(speaker: Speaker): void {
-    speaker.act(this.avatars, this.time);
-    if (!this.avatars) return;
-    speaker.puppet.open().then(
-      () => this.onchange(),
+    const { puppet } = speaker;
+    speaker.act(this.avatars && puppet.ready, this.time);
+    if (!this.avatars || puppet.ready) return;
+    puppet.open().then(
+      () => speaker.act(this.avatars, this.time),
       (e) => {
         const reason = e instanceof Error ? e.message : String(e);
         this.onmessage(`The avatars cannot be shown. ${reason}`);

@@ -60,6 +60,8 @@ export class Speaker {
   readonly peaks: Uint8Array;
   readonly canvas = document.createElement('canvas');
   readonly puppet: Puppet;
+  /** The avatar is seen, not the video. */
+  acting = false;
   /** Moment of the video that is on the canvas, or that the avatar shows. */
   shownAt = 0;
   /** The tracker has got further, or has ended. */
@@ -73,8 +75,8 @@ export class Speaker {
 
   private readonly feed: PictureFeed;
   private waveform: Worker | null = null;
-  /** The avatar is seen. Then the video rests. */
-  private acting = false;
+  /** The avatar is wanted, so the video rests. */
+  private resting = false;
 
   private constructor(
     readonly id: number,
@@ -97,6 +99,7 @@ export class Speaker {
     const show = (image: ImageBitmap, t: number) => {
       context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
       this.shownAt = t;
+      if (!this.resting) this.acting = false;
     };
     this.feed = new PictureFeed(recording, this.canvas, show);
     this.peaks = new Uint8Array(Math.ceil(duration * PEAKS_PER_SECOND));
@@ -128,28 +131,29 @@ export class Speaker {
     return this.tracking.onpicture !== null;
   }
 
-  /** Let the avatar be seen instead of the video, or the video again. */
+  /** Let the avatar be seen, or the video again as soon as it has the picture of this moment. */
   act(on: boolean, time: number): void {
-    if (on === this.acting) return;
-    this.acting = on;
+    if (on === this.resting) return;
+    this.resting = on;
+    // The tracker goes on painting the canvas, whatever is seen.
+    if (on || this.followsTracker) this.acting = on;
     if (!this.followsTracker) this.seek(time);
   }
 
   /** Jump to a moment of the timeline. */
   seek(time: number): void {
     this.tracking.onpicture = null;
-    if (this.acting) this.tick(time);
+    if (this.resting) this.tick(time);
     else this.feed.open(this.inFile(time));
   }
 
   /** Call once per animation frame with the playhead. */
   tick(time: number): void {
-    if (!this.acting) {
-      if (time >= this.offset) this.feed.tick(this.inFile(time));
-    } else if (!this.followsTracker) {
+    if (this.acting && !this.followsTracker) {
       // Before the start and behind the end there is no face, so the avatar is at rest.
       this.shownAt = pictureAt(time) - this.offset;
     }
+    if (!this.resting && time >= this.offset) this.feed.tick(this.inFile(time));
   }
 
   close(): void {

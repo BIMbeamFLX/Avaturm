@@ -63,9 +63,6 @@ export class Stage {
     for (const tile of this.tiles) {
       const { speaker, notes } = tile;
       const { step, progress } = speaker.tracking;
-      // The video stays until there is something else to see.
-      const shows = session.avatars && speaker.puppet.ready ? 'avatar' : 'video';
-      tile.root.dataset.shows = shows;
       setText(tile.plate, speaker.name);
       tile.pick.setAttribute('aria-label', `Select ${speaker.name}`);
       tile.pick.setAttribute('aria-pressed', String(speaker === session.selected));
@@ -119,10 +116,12 @@ export class Stage {
     };
   }
 
-  private drawFace({ speaker, portrait, notes }: Tile, elapsed: number): void {
-    const { face, tracking, shownAt } = speaker;
+  private drawFace({ speaker, root, portrait, notes }: Tile, elapsed: number): void {
+    const { face, tracking, shownAt, acting } = speaker;
     if (notes.noface.hidden !== (face !== null)) notes.noface.hidden = face !== null;
-    if (this.session.avatars) return speaker.puppet.show(shownAt);
+    const shows = acting ? 'avatar' : 'video';
+    if (root.dataset.shows !== shows) root.dataset.shows = shows;
+    if (acting) return speaker.puppet.show(shownAt);
     if (face) portrait.follow(face.points, elapsed);
     const points = this.lines.checked && face ? face.points : null;
     portrait.draw(points, tracking.outline, String(shownAt));
