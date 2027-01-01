@@ -1,4 +1,4 @@
-import { FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import {
   ALL_FORMATS,
   BlobSource,
@@ -14,6 +14,7 @@ import { BLENDSHAPE_NAMES } from './blendshapes';
 import { serializeFrames, type TrackFrame } from './format';
 import type { FrameBatch } from './live';
 import type { FromWorker, ToWorker } from './messages';
+import { OUTLINE_SIZE, outlineLines, outlineOf } from './outline';
 import { poseAngles } from './pose';
 import { createTracker, resultToFrame } from './tracker';
 
@@ -26,14 +27,6 @@ const PICTURE_WIDTH = 960;
 const REPORT_INTERVAL_MS = 100;
 /** Time for a graphics driver to come back before the decoder is tried again. */
 const CRASH_PAUSE_MS = 3000;
-
-/** The outline is drawn from these points only; the full mesh would be four times as much. */
-const LINES = [
-  ...FaceLandmarker.FACE_LANDMARKS_CONTOURS,
-  ...FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS,
-  ...FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS,
-];
-const OUTLINE = [...new Set(LINES.flatMap(({ start, end }) => [start, end]))];
 
 const post = (message: FromWorker, transfer: Transferable[] = []) =>
   self.postMessage(message, { transfer });
@@ -58,15 +51,7 @@ async function run(job: ToWorker & { type: 'start' }) {
   const width = await video.getDisplayWidth();
   const height = await video.getDisplayHeight();
   const { landmarker, delegate, isBlind } = await createTracker(job.modelUrl, job.delegate);
-  post({
-    type: 'info',
-    width,
-    height,
-    delegate,
-    lines: Uint16Array.from(
-      LINES.flatMap(({ start, end }) => [OUTLINE.indexOf(start), OUTLINE.indexOf(end)]),
-    ),
-  });
+  post({ type: 'info', width, height, delegate, lines: outlineLines() });
 
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { alpha: false });
@@ -197,7 +182,7 @@ function pack(
     seen: new Uint8Array(count),
     weights: new Uint8Array(count * BLENDSHAPE_NAMES.length),
     angles: new Float32Array(count * 3),
-    points: new Uint16Array(count * OUTLINE.length * 2),
+    points: new Uint16Array(count * OUTLINE_SIZE),
   };
   frames.forEach((frame, i) => {
     batch.t[i] = frame.t;
@@ -210,11 +195,7 @@ function pack(
     );
     const { yaw, pitch, roll } = poseAngles(frame.q);
     batch.angles.set([yaw, pitch, roll], i * 3);
-    const unit = (v: number) => Math.round(65535 * Math.min(1, Math.max(0, v)));
-    batch.points.set(
-      OUTLINE.flatMap((n) => [unit(outline[n]!.x), unit(outline[n]!.y)]),
-      i * OUTLINE.length * 2,
-    );
+    batch.points.set(outlineOf(outline), i * OUTLINE_SIZE);
   });
   return batch;
 }
