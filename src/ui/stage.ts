@@ -7,8 +7,11 @@ import { clamp, onMeter, percent } from './numbers';
 import { toLight, type Voice, Wall } from './wall';
 
 const NOTES = ['muted', 'silent', 'tracking', 'failed', 'noface'] as const;
-/** From the middle of the tile to where the middle of a face may be, in sizes of the tile. */
-const FAR = 0.2;
+/** How far the middle of a face is from the middle of the tile, in sizes of the tile. */
+const NEAR = 0.12;
+const FAR = 0.25;
+/** Seconds that a face may be neither near nor far. */
+const PATIENCE = 4;
 
 interface Tile {
   speaker: Speaker;
@@ -17,6 +20,8 @@ interface Tile {
   frame: HTMLElement;
   /** The place of the face that is kept in the middle, 0..1 of the picture. Null: the usual one. */
   centre: { x: number; y: number } | null;
+  /** Seconds since it was near the middle. */
+  away: number;
   /** Size of the tile, and where the picture lies in it. */
   view: { width: number; height: number; left: number; top: number; w: number; h: number };
   outline: HTMLCanvasElement;
@@ -81,7 +86,7 @@ export class Stage {
       tile.level = Math.max(onMeter(channels[i] ?? 0), tile.level - elapsed * 1.5);
       const scale = `scaleX(${tile.level.toFixed(3)})`;
       if (tile.bar.style.transform !== scale) tile.bar.style.transform = scale;
-      this.follow(tile);
+      this.follow(tile, elapsed);
       this.drawOutline(tile);
     });
     this.drawWall(elapsed);
@@ -102,6 +107,7 @@ export class Stage {
       root,
       frame,
       centre: null,
+      away: 0,
       view: { width: 0, height: 0, left: 0, top: 0, w: 0, h: 0 },
       outline: find(root, '.outline'),
       pick,
@@ -136,8 +142,11 @@ export class Stage {
     tile.view = { width, height, left, top, w, h };
   }
 
-  /** Whoever moves so far that the head would be cut off is brought back into the middle. */
-  private follow(tile: Tile): void {
+  /**
+   * Whoever moves so far that the face would be cut off is brought back into the middle at once.
+   * Whoever sits beside it must wait a little: most come back by themselves.
+   */
+  private follow(tile: Tile, elapsed: number): void {
     const { speaker, view } = tile;
     const { face } = speaker;
     if (!face) return;
@@ -149,7 +158,9 @@ export class Stage {
         ? [w - width, (left + w * centre.x) / width]
         : [h - height, (top + h * centre.y) / height];
     const off = Math.abs(at - 0.5);
-    if (room < 1 || off < FAR) return;
+    tile.away = off < NEAR ? 0 : tile.away + elapsed;
+    if (room < 1 || (off < FAR && tile.away < PATIENCE)) return;
+    tile.away = 0;
     tile.centre = centre;
     // After a jump the face may be out of the tile. Then it does not slide in.
     this.place(tile, off > 0.5 ? 'none' : '');
