@@ -44,7 +44,7 @@ show file that keeps avatars, layout and background for every episode.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/studio-still.webp">
-  <img src="docs/studio.webp" width="100%" alt="The studio with three speakers. First it shows their videos, then their avatars, and the talk goes on.">
+  <img src="docs/studio.webp" width="100%" alt="The studio with three speakers, shown as videos or as avatars.">
 </picture>
 
 | Lines show what is tracked | 51 values for every picture | Voices you can change |
@@ -73,10 +73,13 @@ them.
 
 ## Go live
 
-With recordings open, press **Webcam** at the top. Allow the webcam when the browser asks. It is on as
-long as the red sign in this view says **On air**, also while the page is hidden. **Stop the webcam**
-switches it off. Nothing from it is recorded or kept, and the microphone is not used. Recordings in
-the studio stay as they are. Live shows the test avatar, not one of your own.
+Press **Go live with your webcam** on the first page, or **Webcam** at the top when recordings are
+open. Allow the webcam when the browser asks. It is on as long as the red sign in this view says
+**On air**, also while the page is hidden. **Stop the webcam** switches it off. Nothing from it is
+recorded or kept, and the microphone is not used. Recordings in the studio stay as they are.
+
+Live shows the test avatar, not one of your own, and only on the page: other programs cannot use it
+as a webcam.
 
 If the avatar looks down or lifts its brows while you do not, press **Set neutral face** and look
 straight ahead until the countdown on the button is over. The avatar then shows how you differ from
@@ -100,8 +103,8 @@ Hold **Hold to hear the original** to compare a changed voice with its recording
 fader for its neutral value. On the timeline, drag to move the playhead, turn the wheel to scroll
 and hold Ctrl while you turn it to zoom.
 
-Avatars move without the trembling of the tracker and bridge gaps of up to half a second. In a longer
-one they go to rest until the face is back. The track file that you save has the values as they were
+Avatars move with half the trembling of the tracker and bridge gaps of up to half a second. In a
+longer one they go to rest until the face is back. The track file that you save has the values as they were
 measured.
 
 Chromium browsers ask where the WAV file should go and write straight to that place. Firefox writes
@@ -109,7 +112,8 @@ it to its private storage first and then hands it over as a download. That copy 
 time Avaturm is opened at the same address.
 
 Nothing else is kept. Save the face tracks and export the audio before you close the page. The
-tracks are one file per speaker: if the browser asks whether it may download several, allow it.
+tracks are one file per speaker: if the browser asks whether it may download several, allow it. They
+are for other programs. Avaturm cannot open them again yet, so keep the videos.
 
 ## Your own avatar
 
@@ -153,6 +157,7 @@ real people have not been tried. All tests use drawn faces and computer voices.
 - **Damaged recordings** go on behind the damage. In between it is silent, and the app says how many
   seconds are missing. Two things go unnoticed: an MP4 that Chromium has recorded may end at the
   damage, and Firefox covers up damaged AAC by itself.
+- **One face per video.** If two people are in the picture, only one is followed.
 - **One microphone per person.** Two voices in one recording sound rough when they are changed, and
   a strong echo gets lost.
 
@@ -197,8 +202,8 @@ headphones, the lips are then ahead of the voice while you listen. What you save
   request on purpose and checks that the first one would notice.
 - The face tracker stays at version 0.10.35. From 1.0.0 on the package sends usage data to Google.
 - Model, WebAssembly and font are part of the app. With `npm run preview` it works without a network.
-- The browser itself is not bound by this. Chromium asks a service of Google how to fill in the text
-  fields of a page. What is written in them is not part of that.
+- The browser itself is not bound by this. Chrome asks a service of Google, and Edge one of Microsoft,
+  how to fill in the text fields of a page. What is written in them is not part of that.
 
 **Hosting.** Any web server will do, as long as the page is opened over https or on localhost.
 Workers do not inherit the policy of the page, so let the server send this header with every file.
