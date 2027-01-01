@@ -247,11 +247,20 @@ export class Session {
         })),
         length: Math.round(this.duration * SAMPLE_RATE),
       };
-      await exportAudio(job, fileName(this.title, '.wav'), this.abort.signal, (done) => {
-        this.exporting = done;
-        this.onprogress();
-      });
-      this.onmessage('The audio is saved.');
+      const copied = await exportAudio(
+        job,
+        fileName(this.title, '.wav'),
+        this.abort.signal,
+        (done) => {
+          this.exporting = done;
+          this.onprogress();
+        },
+      );
+      this.onmessage(
+        copied
+          ? 'The audio is saved. A copy stays in this browser until you open Avaturm again.'
+          : 'The audio is saved.',
+      );
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
         this.onmessage(`The export failed. ${e instanceof Error ? e.message : String(e)}`);

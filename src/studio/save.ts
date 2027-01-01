@@ -33,7 +33,8 @@ export function fileName(title: string, ending: string): string {
 
 /**
  * Mix the voices into a WAV file. Chromium asks where to put it and writes straight to that place.
- * Firefox writes to its private storage and hands over the finished file as a download.
+ * Firefox writes to its private storage and hands over the finished file as a download. Returns
+ * true when a copy stays there: nobody tells when the browser has read it.
  * Must start with a click. Rejects with an AbortError when the dialog or the export is cancelled.
  */
 export async function exportAudio(
@@ -41,7 +42,7 @@ export async function exportAudio(
   name: string,
   signal: AbortSignal,
   onprogress: (done: number) => void,
-): Promise<void> {
+): Promise<boolean> {
   if (window.showSaveFilePicker) {
     const handle = await window.showSaveFilePicker({
       suggestedName: name,
@@ -53,12 +54,13 @@ export async function exportAudio(
       void removeEmpty(handle);
       throw e;
     }
-    return;
+    return false;
   }
   const handle = await temporaryFile();
   const data = await runExport({ ...job, handle }, signal, onprogress);
   const content = handle ? await handle.getFile() : new Blob(data ? [data] : []);
   download(new Blob([content], { type: 'audio/wav' }), name);
+  return handle !== undefined;
 }
 
 /** The dialog has created the file already. Nobody should take an empty one for the episode. */
