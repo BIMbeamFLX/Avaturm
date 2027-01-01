@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { type BrowserContext, expect, test } from '@playwright/test';
 import { exportAudio, openStudio, playhead, waitUntilTracked, withoutSaveDialog } from './studio';
 import { makeRecording } from './synthetic-video';
+import { plugInWebcam } from './webcam';
 
 const FOREIGN = 'https://foreign.invalid/';
 const POLICY = 'content-security-policy';
@@ -25,6 +26,7 @@ test.describe('without the policy as a safety net', () => {
 
   test('a full run asks no other origin for anything', async ({ page, context, baseURL }) => {
     await withoutSaveDialog(page);
+    await plugInWebcam(page);
     const anna = await makeRecording(context, 'anna.webm');
     // A worker has the policy of its own response, bypassCSP does not cover it.
     const scripts = new Set<string>();
@@ -47,6 +49,8 @@ test.describe('without the policy as a safety net', () => {
     await expect(page.locator('.puppet')).toBeVisible();
     await waitUntilTracked(page);
     await page.locator('#save').click();
+    await page.getByRole('button', { name: 'Webcam', exact: true }).click();
+    await expect(page.locator('#pace')).toContainText('ms in the page', { timeout: 20_000 });
     // Every worker has run. Chromium does not show the audio worklet here, but that one has no
     // way to ask for anything: no fetch, no sockets, and the policy covers its imports.
     expect([...scripts]).toEqual(
@@ -56,6 +60,8 @@ test.describe('without the policy as a safety net', () => {
         'waveform-worker',
         'picture-worker',
         'export-worker',
+        'live-worker',
+        'avatar',
       ]),
     );
     // Whoever reports home may do so late, or when the page is left.

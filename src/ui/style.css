@@ -117,7 +117,8 @@ svg {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
   font-variant-numeric: inherit;
@@ -143,6 +144,7 @@ button {
 }
 
 .table :focus-visible,
+.transport :focus-visible,
 .invite a:focus-visible {
   outline-color: var(--ink);
 }
@@ -179,6 +181,9 @@ body {
 
 /* Fills the box it lies in. */
 .frame canvas,
+.frame video,
+.glass,
+.glass > canvas,
 .score canvas,
 .overview canvas,
 .slot input,
@@ -1404,6 +1409,82 @@ input[type='range'] {
   border-radius: 50%;
 }
 
+/* ---------- live with the webcam ---------- */
+
+.live {
+  display: none;
+  grid-row: 2 / 4;
+  grid-template-rows: minmax(0, 1fr) 62px;
+  min-height: 0;
+}
+[data-state='live'] .live {
+  display: grid;
+}
+[data-state='live'] :is(.room, .table, .actions, .title) {
+  display: none;
+}
+
+.live .seat {
+  --aspect: 4 / 3;
+}
+/* As in a mirror: whoever leans to the left sees both pictures do that. */
+.live:has(#mirror:checked) .glass {
+  transform: scaleX(-1);
+}
+
+.live .transport {
+  gap: 24px;
+  color: var(--ink);
+  color-scheme: light;
+}
+.live .transport button {
+  height: 36px;
+  padding: 0 16px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--table-key);
+}
+.live .transport .stop {
+  color: var(--bone);
+  background: var(--ink);
+  box-shadow: none;
+}
+.live .transport .stop:hover {
+  background: #000;
+}
+.device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.device select {
+  min-width: 0;
+  max-width: 300px;
+  height: 32px;
+  padding: 0 6px;
+  text-overflow: ellipsis;
+  background: var(--table-up);
+  border: 1px solid var(--table-key);
+  border-radius: 4px;
+}
+.tuning {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+}
+.tuning p {
+  color: var(--ink-2);
+}
+#neutral {
+  min-width: 176px;
+}
+#neutral:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* ---------- first run ---------- */
 
 .welcome {
@@ -1491,6 +1572,18 @@ input[type='range'] {
 .choose:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
+}
+.ways {
+  display: flex;
+  gap: 12px;
+}
+button.choose {
+  color: var(--ink);
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+button.choose:hover {
+  background: var(--table-down);
 }
 
 [data-drag='on'] .scene .top {

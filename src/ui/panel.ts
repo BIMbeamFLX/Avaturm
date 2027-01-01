@@ -98,7 +98,8 @@ export class Panel {
     this.open('voice');
     window.addEventListener('resize', () => {
       // A large window has room for the face beside the voice, and no tab for it.
-      if (this.root.dataset.tab === 'face' && !byId('tab-face').offsetParent) this.open('voice');
+      const gone = getComputedStyle(byId('tab-face')).display === 'none';
+      if (this.root.dataset.tab === 'face' && gone) this.open('voice');
     });
     this.listen();
   }

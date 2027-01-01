@@ -1,6 +1,7 @@
 import { clearTemporaryFile } from '../studio/save';
 import { MAX_SPEAKERS, Session } from '../studio/session';
 import { byId, find, fitInput, setText } from './dom';
+import { Live } from './live';
 import { clamp, clock, onMeter, percent } from './numbers';
 import { Panel } from './panel';
 import { Stage } from './stage';
@@ -15,6 +16,7 @@ const session = new Session();
 const stage = new Stage(session);
 const timeline = new Timeline(session);
 const panel = new Panel(session);
+const live = new Live();
 
 const files = byId<HTMLInputElement>('files');
 const title = byId<HTMLInputElement>('title');
@@ -26,8 +28,8 @@ const note = byId('invite-note');
 
 if (!('VideoDecoder' in window) || !('AudioWorkletNode' in window)) {
   note.textContent =
-    'This browser cannot open videos here. Use a current Chrome, Edge or Firefox, and an address that starts with https or localhost.';
-  files.closest('label')!.hidden = true;
+    'This browser cannot open videos or webcams here. Use a current Chrome, Edge or Firefox, and an address that starts with https or localhost.';
+  files.closest('div')!.hidden = true;
 }
 const invitation = note.textContent ?? '';
 
@@ -42,7 +44,9 @@ session.onchange = () => {
 session.onprogress = () => {
   progressed = true;
 };
-session.onmessage = (text) => {
+live.onchange = session.onchange;
+
+function show(text: string): HTMLElement {
   const messages = byId('messages');
   for (const old of [...messages.children]) if (old.textContent === text) old.remove();
   const message = document.createElement('button');
@@ -51,12 +55,22 @@ session.onmessage = (text) => {
   message.textContent = text;
   message.addEventListener('click', () => message.remove());
   messages.append(message);
+  return message;
+}
+session.onmessage = (text) => {
+  const message = show(text);
   // An export may end while nobody is there. The time to read starts with a sign of life.
   for (const sign of ['pointermove', 'keydown']) {
     window.addEventListener(sign, () => setTimeout(() => message.remove(), READING_MS), {
       once: true,
     });
   }
+};
+/** Why the webcam is off. It stays: to allow a webcam, people may have to leave the page. */
+let refusal: HTMLElement | undefined;
+live.onmessage = (text) => {
+  refusal?.remove();
+  refusal = show(text);
 };
 
 function setProgress(button: HTMLElement, text: string, share: number): void {
@@ -66,15 +80,19 @@ function setProgress(button: HTMLElement, text: string, share: number): void {
 
 function render(): void {
   const { speakers, playing, opening, tracked, exporting: exported } = session;
-  const state = speakers.length > 0 ? 'working' : 'empty';
-  if (state !== document.body.dataset.state) {
+  const state = live.on ? 'live' : speakers.length > 0 ? 'working' : 'empty';
+  if (document.body.dataset.state !== state) {
     document.body.dataset.state = state;
-    // What had the focus is gone with the old screen. The title is on both.
-    if (document.activeElement !== title) (speakers.length > 0 ? byId('play') : files).focus();
+    // What had the focus is gone with the old screen. The title is on two of them. After a click
+    // with the mouse nothing had it, and then the space bar must not stop the webcam.
+    const first = { live: byId('stop'), working: byId('play'), empty: files }[state];
+    if (document.activeElement !== (live.on ? document.body : title)) first.focus();
   }
+  if (live.on) refusal?.remove();
+  const air = playing || live.running;
   document.body.dataset.speakers = String(speakers.length);
-  document.body.dataset.air = playing ? 'on' : 'off';
-  setText(byId('sign'), playing ? 'On air' : 'Off air');
+  document.body.dataset.air = air ? 'on' : 'off';
+  for (const sign of ['sign', 'live-sign']) setText(byId(sign), air ? 'On air' : 'Off air');
   byId('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
   find(byId('play'), 'use').setAttribute('href', playing ? '#i-pause' : '#i-play');
   setText(byId('total'), `of ${clock(session.duration)}`);
@@ -118,6 +136,7 @@ function frame(now: number): void {
     renderedAt = now;
     render();
   }
+  if (live.on) return live.tick(now);
   if (session.speakers.length === 0) return;
 
   const { time } = session;
@@ -142,8 +161,10 @@ function jump(seconds: number): void {
   timeline.view.follow(session.time);
 }
 
-const on = (id: string, action: () => unknown) => byId(id).addEventListener('click', action);
-on('play', () => session.togglePlay());
+const on = (id: string, action: (e: MouseEvent) => unknown) =>
+  byId(id).addEventListener('click', action);
+// The second click of a double click on `Stop the webcam` lands here, and must not start anything.
+on('play', (e) => (e.detail < 2 || session.playing) && session.togglePlay());
 on('start', () => jump(-Infinity));
 on('back', () => jump(-JUMP_SECONDS));
 on('forward', () => jump(JUMP_SECONDS));
@@ -152,6 +173,12 @@ on('zoom-out', () => timeline.view.zoom(1 / 0.6, session.time));
 on('zoom-fit', () => timeline.view.show(0, session.duration));
 on('add', () => files.click());
 on('save', () => session.saveTracks());
+for (const id of ['go-live', 'invite-live']) {
+  on(id, () => {
+    if (session.playing) session.togglePlay();
+    void live.open();
+  });
+}
 exporting.addEventListener('click', (e) => {
   // The second click of a double click must not cancel what the first one has started.
   if (e.detail > 1) return;
@@ -169,7 +196,7 @@ const KEYS: Record<string, () => unknown> = {
   s: () => session.selected && session.setSolo(session.selected, !session.selected.solo),
 };
 document.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (live.on || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   const target = e.target as HTMLElement;
   // Text fields need every key. Behind Enter, the keys work the desk again.
   if (target.matches('[type="text"], [type="number"]')) {
@@ -221,7 +248,7 @@ const drag = (over: boolean) => {
 };
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
-  drag(true);
+  drag(!live.on);
 });
 window.addEventListener('dragleave', (e) => {
   if (!e.relatedTarget) drag(false);
@@ -229,7 +256,7 @@ window.addEventListener('dragleave', (e) => {
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   drag(false);
-  if (e.dataTransfer?.files.length) void session.add([...e.dataTransfer.files]);
+  if (!live.on && e.dataTransfer?.files.length) void session.add([...e.dataTransfer.files]);
 });
 window.addEventListener('beforeunload', (e) => {
   if (session.unsaved) e.preventDefault();

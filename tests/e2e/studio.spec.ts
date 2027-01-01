@@ -242,7 +242,7 @@ test('goes on with the keys after typing and after the mouse', async ({ page, co
     await expect.poll(() => playhead(page)).toBe(5);
     await expect(slider).toHaveValue(value);
   }
-  await page.locator('.lines').click({ position: { x: 60, y: 10 } });
+  await page.locator('#stage').getByText('Face lines').click();
   await expect(page.locator('#lines')).not.toBeChecked();
   await expect(page.locator('#lines')).not.toBeFocused();
   await page.keyboard.press(' ');

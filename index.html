@@ -42,6 +42,7 @@
       </label>
       <p class="local">Nothing leaves this computer</p>
       <div class="actions">
+        <button type="button" id="go-live" title="Webcam and avatar side by side">Webcam</button>
         <button type="button" id="save" title="One file per speaker with every movement of the face"><i></i><span></span></button>
         <button type="button" id="export" class="main" title="The whole episode with the changed voices, as one WAV file"><i></i><span></span></button>
       </div>
@@ -134,6 +135,36 @@
       </div>
     </section>
 
+    <section class="live" aria-label="Webcam and avatar">
+      <div class="stage" id="live">
+        <canvas class="light" aria-hidden="true"></canvas>
+        <canvas class="wood" aria-hidden="true"></canvas>
+        <div class="seats" data-colour="0">
+          <div class="seat" id="webcam">
+            <div class="glass" aria-hidden="true"><div class="frame"><video muted playsinline tabindex="-1"></video><canvas class="outline"></canvas></div></div>
+            <div class="names"><span class="plate">Webcam</span><span class="note" id="live-note" role="status"></span></div>
+          </div>
+          <div class="seat" id="avatar">
+            <div class="glass" aria-hidden="true"><canvas></canvas></div>
+            <div class="names"><span class="plate">Avatar</span><span class="note" id="avatar-note" role="status">Loading the avatar</span></div>
+          </div>
+        </div>
+        <p class="sign" id="live-sign" role="status">Off air</p>
+        <div class="options">
+          <label class="lines"><input type="checkbox" id="mirror" checked />Mirror</label>
+          <label class="lines"><input type="checkbox" id="live-lines" checked />Face lines</label>
+        </div>
+      </div>
+      <div class="transport">
+        <label class="device"><span>Webcam</span><select id="device"></select></label>
+        <button type="button" id="stop" class="stop">Stop the webcam</button>
+        <div class="tuning">
+          <p id="pace"></p>
+          <button type="button" id="neutral" title="Your relaxed face, looking straight ahead, becomes the resting face of the avatar">Set neutral face</button>
+        </div>
+      </div>
+    </section>
+
     <section class="welcome" aria-label="Add speakers">
       <svg class="scene" viewBox="0 0 1440 848" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -183,7 +214,10 @@
       </svg>
       <div class="invite">
         <h2>Drop one video per speaker</h2>
-        <label class="choose"><input type="file" id="files" accept="video/*,.mkv,.mov" multiple />Choose files</label>
+        <div class="ways">
+          <label class="choose"><input type="file" id="files" accept="video/*,.mkv,.mov" multiple />Choose files</label>
+          <button type="button" class="choose" id="invite-live">Go live with your webcam</button>
+        </div>
         <p id="invite-note" role="status">One to four people. MP4, MOV, MKV or WebM.</p>
         <a href="licenses.txt" target="_blank">Open-source licences</a>
       </div>
