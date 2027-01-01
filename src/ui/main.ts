@@ -9,6 +9,7 @@ import { Timeline } from './timeline';
 const JUMP_SECONDS = 5;
 /** News from decoders and trackers comes all the time. Showing them this often is enough. */
 const PROGRESS_MS = 250;
+const READING_MS = 9000;
 
 const session = new Session();
 const stage = new Stage(session);
@@ -33,7 +34,6 @@ session.onchange = () => {
 session.onprogress = () => {
   progressed = true;
 };
-// Messages stay until they are clicked. An export may end while nobody is looking.
 session.onmessage = (text) => {
   const messages = byId('messages');
   for (const old of [...messages.children]) if (old.textContent === text) old.remove();
@@ -43,6 +43,12 @@ session.onmessage = (text) => {
   message.textContent = text;
   message.addEventListener('click', () => message.remove());
   messages.append(message);
+  // An export may end while nobody is there. The time to read starts with a sign of life.
+  for (const sign of ['pointermove', 'keydown']) {
+    window.addEventListener(sign, () => setTimeout(() => message.remove(), READING_MS), {
+      once: true,
+    });
+  }
 };
 
 function setProgress(button: HTMLElement, text: string, share: number): void {

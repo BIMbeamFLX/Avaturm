@@ -1433,6 +1433,13 @@ input[type='range'] {
   background: var(--ink);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 }
+.messages button::after {
+  content: '\00d7' / '';
+  margin-left: 6px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--bone-2);
+}
 .messages :focus-visible {
   outline-color: var(--ink);
 }
@@ -1592,6 +1599,12 @@ input[type='range'] {
   }
   .pick[aria-pressed='true'] {
     border: 3px solid Highlight;
+  }
+  /* Drawings keep their own colours, so they keep their own ground. */
+  .score,
+  .overview {
+    background: var(--table);
+    forced-color-adjust: none;
   }
   .toggles [aria-pressed='true'],
   .original[aria-pressed='true'],
