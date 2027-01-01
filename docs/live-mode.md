@@ -44,7 +44,8 @@ and avatar do it. Holding the webcam picture back so that both tiles are in step
   ends it. *A frozen avatar looks like a working one, whatever the cause. Firefox does not report a
   webcam that stalls.*
 - **L5** `Stop the webcam` and every failure must lead to Off, another webcam in the list to Asking.
-  A double click on Stop must not start the playback. *In the studio, `Play` has the same place.*
+  The second click of a double click on Stop must do nothing. *In the studio, the four buttons for
+  the playhead are behind it, and on the empty page in a low window a link.*
 - **L6** The live view must be shown in all states but Off, the studio and its sign only in Off. Studio
   keys and dropped files do nothing. With the keyboard, the focus must move to `Stop the webcam`; after
   a click with the mouse it must not. *Space is the studio's key to play, and would press Stop.*

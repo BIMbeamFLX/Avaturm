@@ -161,10 +161,21 @@ function jump(seconds: number): void {
   timeline.view.follow(session.time);
 }
 
-const on = (id: string, action: (e: MouseEvent) => unknown) =>
-  byId(id).addEventListener('click', action);
-// The second click of a double click on `Stop the webcam` lands here, and must not start anything.
-on('play', (e) => (e.detail < 2 || session.playing) && session.togglePlay());
+// The second click of a double click on `Stop the webcam` lands on what was behind it: a button or a
+// link. It must not do anything there, nor leave the focus on it.
+let isStopping = false;
+const ignoreSecond = (e: MouseEvent) => {
+  if (e.detail < 2) isStopping = e.target === byId('stop');
+  else if (isStopping) {
+    e.preventDefault();
+    e.stopPropagation();
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+};
+document.addEventListener('click', ignoreSecond, { capture: true });
+
+const on = (id: string, action: () => unknown) => byId(id).addEventListener('click', action);
+on('play', () => session.togglePlay());
 on('start', () => jump(-Infinity));
 on('back', () => jump(-JUMP_SECONDS));
 on('forward', () => jump(JUMP_SECONDS));

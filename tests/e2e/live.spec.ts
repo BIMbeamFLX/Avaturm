@@ -425,18 +425,31 @@ test('leaves the recordings alone and comes back to them', async ({ page, contex
   await page.keyboard.press(' ');
   await expect(state(page)).toHaveAttribute('data-air', 'on');
 
-  // A double click on the button to stop. The one to play is in the same place.
-  const play = (await page.locator('#play').boundingBox())!;
-  const place = [play.x + play.width / 2, play.y + play.height / 2] as const;
-  await page.getByRole('button', { name: 'Webcam', exact: true }).click();
-  await expectFace(page);
-  await page.mouse.click(...place);
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
-  await expect(state(page)).toHaveAttribute('data-state', 'working');
+  // Two quick clicks pause and play again.
+  const at = () => playhead(page);
+  await expect.poll(at).toBeGreaterThan(0.3);
+  await page.locator('#play').dblclick();
+  const paused = await at();
+  await expect.poll(at).toBeGreaterThan(paused + 0.3);
+
+  // A double click on the button to stop. Those to play and to jump are in the same place.
+  await page.keyboard.press(' ');
+  await expect(state(page)).toHaveAttribute('data-air', 'off');
   await page.waitForTimeout(300);
-  expect(await state(page).getAttribute('data-air')).toBe('off');
+  const before = await at();
+  for (const behind of ['#play', '#back']) {
+    const { x, y, width, height } = (await page.locator(behind).boundingBox())!;
+    await page.getByRole('button', { name: 'Webcam', exact: true }).click();
+    await expectFace(page);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(state(page)).toHaveAttribute('data-state', 'working');
+    await page.waitForTimeout(300);
+    await expect(state(page)).toHaveAttribute('data-air', 'off');
+    expect(await at()).toBe(before);
+  }
 });
 
 test('a webcam that is refused says why, and can be asked for again', async ({ page }) => {
