@@ -72,7 +72,8 @@ test('shows the values of the moment and saves one track per speaker', async ({
   context,
 }) => {
   const anna = await makeRecording(context, 'anna.webm');
-  await openStudio(page, [anna, { ...anna, name: 'ben.webm' }]);
+  // Three of them, so that the tiles are narrower than the pictures.
+  await openStudio(page, [anna, { ...anna, name: 'ben.webm' }, { ...anna, name: 'cleo.webm' }]);
   await waitUntilTracked(page);
 
   // The mouth is open from 1 s to 2 s.
@@ -89,12 +90,22 @@ test('shows the values of the moment and saves one track per speaker', async ({
   await lookAt(3.3);
   await expect(jaw).toHaveText('\u2013');
 
+  // From 2 s to 3 s the head is further to the right. The tile follows it.
+  const moved = () =>
+    page
+      .locator('.frame')
+      .first()
+      .evaluate((e) => new DOMMatrix((e as HTMLElement).style.transform).e);
+  const before = await moved();
+  await lookAt(2.7);
+  await expect.poll(moved).toBeLessThan(before - 50);
+
   const downloads: Download[] = [];
   page.on('download', (d) => downloads.push(d));
   await page.locator('#save').click();
   await expect
     .poll(() => downloads.map((d) => d.suggestedFilename()).sort())
-    .toEqual(['anna.track.json', 'ben.track.json']);
+    .toEqual(['anna.track.json', 'ben.track.json', 'cleo.track.json']);
 });
 
 test('says so when a file is not a video', async ({ page, context }) => {

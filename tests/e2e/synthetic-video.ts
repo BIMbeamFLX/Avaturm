@@ -6,10 +6,10 @@ export const CLIP = {
   width: 640,
   height: 480,
   segments: [
-    { name: 'neutral', from: 0, to: 1, jaw: 0, rollDeg: 0, face: true },
-    { name: 'jawOpen', from: 1, to: 2, jaw: 1, rollDeg: 0, face: true },
-    { name: 'roll', from: 2, to: 3, jaw: 0, rollDeg: 15, face: true },
-    { name: 'noFace', from: 3, to: 3.5, jaw: 0, rollDeg: 0, face: false },
+    { name: 'neutral', from: 0, to: 1, jaw: 0, rollDeg: 0, x: 0, face: true },
+    { name: 'jawOpen', from: 1, to: 2, jaw: 1, rollDeg: 0, x: 0, face: true },
+    { name: 'roll', from: 2, to: 3, jaw: 0, rollDeg: 15, x: 130, face: true },
+    { name: 'noFace', from: 3, to: 3.5, jaw: 0, rollDeg: 0, x: 0, face: false },
   ],
 } as const;
 
@@ -88,10 +88,10 @@ export async function makeRecording(
         c.stroke();
       };
 
-      const drawFace = (jaw: number, rollDeg: number) => {
+      const drawFace = (jaw: number, rollDeg: number, x: number) => {
         const drop = jaw * 34;
         c.save();
-        c.translate(clip.width / 2, clip.height / 2);
+        c.translate(clip.width / 2 + x, clip.height / 2);
         c.rotate((-rollDeg * Math.PI) / 180);
         ellipse(0, 250, 190, 110, '#3b5573');
         c.fillStyle = '#c08a68';
@@ -184,7 +184,7 @@ export async function makeRecording(
         c.clearRect(0, 0, clip.width, clip.height);
         c.fillStyle = '#8fa3ad';
         if (!transparent) c.fillRect(0, 0, clip.width, clip.height);
-        if (s.face) drawFace(s.jaw, s.rollDeg);
+        if (s.face) drawFace(s.jaw, s.rollDeg, s.x);
         await source.add(t, 1 / clip.fps);
       }
       await output.finalize();

@@ -7,6 +7,8 @@ import { clamp, onMeter, percent } from './numbers';
 import { toLight, type Voice, Wall } from './wall';
 
 const NOTES = ['muted', 'silent', 'tracking', 'failed', 'noface'] as const;
+/** From the middle of the tile to where the middle of a face may be, in sizes of the tile. */
+const FAR = 0.2;
 
 interface Tile {
   speaker: Speaker;
@@ -134,17 +136,23 @@ export class Stage {
     tile.view = { width, height, left, top, w, h };
   }
 
-  /** Whoever moves to the edge of the tile, or out of it, is brought back into the middle. */
+  /** Whoever moves so far that the head would be cut off is brought back into the middle. */
   private follow(tile: Tile): void {
     const { speaker, view } = tile;
     const { face } = speaker;
     if (!face) return;
     const centre = middleOf(face.points);
-    const near = (at: number, size: number) => Math.abs(at / size - 0.5) < 0.35;
     const { width, height, left, top, w, h } = view;
-    if (near(left + w * centre.x, width) && near(top + h * centre.y, height)) return;
+    // The picture fills the tile in one direction. It can only move in the other.
+    const [room, at] =
+      w - width > h - height
+        ? [w - width, (left + w * centre.x) / width]
+        : [h - height, (top + h * centre.y) / height];
+    const off = Math.abs(at - 0.5);
+    if (room < 1 || off < FAR) return;
     tile.centre = centre;
-    this.place(tile);
+    // After a jump the face may be out of the tile. Then it does not slide in.
+    this.place(tile, off > 0.5 ? 'none' : '');
   }
 
   private drawOutline(tile: Tile): void {
