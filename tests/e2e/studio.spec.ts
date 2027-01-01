@@ -30,7 +30,12 @@ test('plays all speakers, seeks, and stops at the end', async ({ page, context }
   await openStudio(page, [anna, { ...anna, name: 'ben.webm' }]);
   await expect(page.locator('#total')).toHaveText('of 0:03');
 
-  await page.locator('#play').click();
+  // A press counts, also when the page is drawn anew before it ends.
+  await page.locator('#play').hover();
+  await page.mouse.down();
+  await page.keyboard.press('2');
+  await expect(page.locator('#name')).toHaveValue('Ben');
+  await page.mouse.up();
   await expect(onAir(page)).toHaveAttribute('data-air', 'on');
   await expect(page.locator('#sign')).toHaveText('On air');
   await expect.poll(() => playhead(page)).toBeGreaterThan(1);
