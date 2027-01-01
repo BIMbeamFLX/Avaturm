@@ -5,8 +5,9 @@ const csp = (dev: boolean) =>
   [
     "default-src 'none'",
     "script-src 'self' 'wasm-unsafe-eval'",
-    "worker-src 'self'",
-    `connect-src 'self'${dev ? ' ws:' : ''}`,
+    // Mediabunny merges transparency in a worker made from a blob. This policy covers it, too.
+    "worker-src 'self' blob:",
+    `connect-src 'self'${dev ? ' ws://localhost:*' : ''}`,
     "img-src 'self'",
     "font-src 'self'",
     `style-src 'self'${dev ? " 'unsafe-inline'" : ''}`,

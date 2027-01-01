@@ -46,6 +46,7 @@ export async function makeRecording(
   context: BrowserContext,
   name: string,
   hertz = 140,
+  transparent = false,
 ): Promise<Recording> {
   const container = name.endsWith('.mkv') ? 'mkv' : 'webm';
   const page = await context.newPage();
@@ -59,7 +60,7 @@ export async function makeRecording(
   );
   await page.goto('/__fixture/');
   const base64 = await page.evaluate(
-    async ({ clip, container, hertz, sound, hum }) => {
+    async ({ clip, container, hertz, sound, hum, transparent }) => {
       const url = '/__fixture/mediabunny.js';
       const mb = (await import(url)) as typeof import('mediabunny');
       const canvas = new OffscreenCanvas(clip.width, clip.height);
@@ -133,6 +134,7 @@ export async function makeRecording(
       });
       const source = new mb.CanvasSource(canvas, {
         codec: 'vp8',
+        alpha: transparent ? 'keep' : 'discard',
         quality: new mb.Quality({ bitrate: 4e6 }),
       });
       output.addVideoTrack(source, { frameRate: clip.fps });
@@ -179,8 +181,9 @@ export async function makeRecording(
       for (let i = 0; i < total; i++) {
         const t = i / clip.fps;
         const s = clip.segments.find((x) => t >= x.from - 1e-9 && t < x.to - 1e-9)!;
+        c.clearRect(0, 0, clip.width, clip.height);
         c.fillStyle = '#8fa3ad';
-        c.fillRect(0, 0, clip.width, clip.height);
+        if (!transparent) c.fillRect(0, 0, clip.width, clip.height);
         if (s.face) drawFace(s.jaw, s.rollDeg);
         await source.add(t, 1 / clip.fps);
       }
@@ -192,7 +195,7 @@ export async function makeRecording(
       }
       return btoa(binary);
     },
-    { clip: CLIP, container, hertz, sound: SOUND, hum: humAt.toString() },
+    { clip: CLIP, container, hertz, sound: SOUND, hum: humAt.toString(), transparent },
   );
   await page.close();
   const mimeType = container === 'mkv' ? 'video/x-matroska' : 'video/webm';

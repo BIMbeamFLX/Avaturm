@@ -11,7 +11,7 @@ const POLICY = 'content-security-policy';
 async function watchForeignRequests(context: BrowserContext, baseURL: string): Promise<string[]> {
   const foreign: string[] = [];
   const isForeign = (url: URL) =>
-    /^(https?|wss?):$/.test(url.protocol) && url.origin !== new URL(baseURL).origin;
+    /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin;
   await context.route(isForeign, async (route) => {
     foreign.push(route.request().url());
     await route.abort();
@@ -32,7 +32,7 @@ test.describe('without the policy as a safety net', () => {
       const response = await route.fetch();
       const headers = response.headers();
       delete headers[POLICY];
-      scripts.add(new URL(route.request().url()).pathname.replace(/^.*\/|-[^-]+$/g, ''));
+      scripts.add(new URL(route.request().url()).pathname.replace(/^.*\/|-.{8}\.js$/g, ''));
       await route.fulfill({ response, headers });
     });
     const foreign = await watchForeignRequests(context, baseURL!);
@@ -48,8 +48,17 @@ test.describe('without the policy as a safety net', () => {
     // Every worker has run. Chromium does not show the audio worklet here, but that one has no
     // way to ask for anything: no fetch, no sockets, and the policy covers its imports.
     expect([...scripts]).toEqual(
-      expect.arrayContaining(['worker', 'feed-worker', 'waveform-worker', 'export-worker']),
+      expect.arrayContaining([
+        'worker',
+        'feed-worker',
+        'waveform-worker',
+        'picture-worker',
+        'export-worker',
+      ]),
     );
+    // Whoever reports home may do so late, or when the page is left.
+    await page.goto('about:blank');
+    await page.waitForTimeout(1000);
     expect(foreign).toEqual([]);
   });
 
@@ -78,16 +87,23 @@ test.describe('without the policy as a safety net', () => {
 
 test('the policy blocks foreign requests in page and workers', async ({ page, request }) => {
   await page.goto('/');
-  const blocked = await page.evaluate(
-    (url) =>
+  const blocked = await page.evaluate((url) => {
+    const ask = (to: string) =>
       new Promise<string>((resolve) => {
-        document.addEventListener('securitypolicyviolation', (e) => resolve(e.effectiveDirective));
-        fetch(url).catch(() => {});
-      }),
-    FOREIGN,
-  );
-  expect(blocked).toBe('connect-src');
+        addEventListener('securitypolicyviolation', (e) => resolve(e.effectiveDirective));
+        fetch(to).catch(() => {});
+      });
+    // A worker made from a blob has the policy of the page.
+    const code = new Blob([`(${ask})('${url}').then(postMessage)`]);
+    const helper = new Worker(URL.createObjectURL(code));
+    const helped = new Promise<string>((resolve) => {
+      helper.onmessage = ({ data }) => resolve(data);
+    });
+    return Promise.all([ask(url), helped]);
+  }, FOREIGN);
+  expect(blocked).toEqual(['connect-src', 'connect-src']);
 
+  // All others have that of their own file.
   const scripts = (await readdir('dist/assets')).filter((name) => name.endsWith('.js'));
   expect(scripts.length).toBeGreaterThan(5);
   for (const name of scripts) {
@@ -96,9 +112,10 @@ test('the policy blocks foreign requests in page and workers', async ({ page, re
   }
 });
 
-test('the build contains no known telemetry or CDN address', async () => {
+test('the build contains no known telemetry or CDN address, and no sockets', async () => {
+  // The first test does not see sockets, so there must be none.
   const known =
-    /odml\.pa\.googleapis|play\.googleapis|google-analytics|googletagmanager|gstatic|jsdelivr|unpkg|cdnjs|sentry\.io/;
+    /odml\.pa\.googleapis|play\.googleapis|google-analytics|googletagmanager|gstatic|jsdelivr|unpkg|cdnjs|sentry\.io|WebSocket|WebTransport|RTCPeerConnection/;
   const files = await readdir('dist', { recursive: true });
   const text = files.filter((name) => /\.(js|html|css|wasm)$/.test(name));
   expect(text.length).toBeGreaterThan(4);

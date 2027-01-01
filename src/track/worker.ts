@@ -67,6 +67,8 @@ async function run(job: ToWorker & { type: 'start' }) {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('Could not create a 2D canvas.');
+  // Through a transparent picture, the one before it would show.
+  context.globalCompositeOperation = 'copy';
 
   const frames: TrackFrame[] = [];
   const outlines: (NormalizedLandmark[] | undefined)[] = [];

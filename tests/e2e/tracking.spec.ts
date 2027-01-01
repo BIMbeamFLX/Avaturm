@@ -60,6 +60,13 @@ for (const delegate of ['GPU', 'CPU'] as const) {
   });
 }
 
+test('tracks a speaker on a transparent background', async ({ page, context }) => {
+  await openStudio(page, [await makeRecording(context, 'anna.webm', 140, true)]);
+  await waitUntilTracked(page);
+  // The gap is the end without a face. The last face does not shine through there.
+  await expect(page.locator('#heads li')).toContainText('Face tracked, 1 gap');
+});
+
 test('shows the values of the moment and saves one track per speaker', async ({
   page,
   context,
