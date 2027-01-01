@@ -161,6 +161,7 @@ All parts that are shipped allow commercial use. Their licences are in
 | `@mediapipe/tasks-vision` | 0.10.35 | Apache-2.0 |
 | Face Landmarker model, `face_landmarker.task` | float16 | Apache-2.0 |
 | `mediabunny` | 1.66.8 | MPL-2.0 |
+| `three` | 0.188.0 | MIT |
 | `@fontsource-variable/radio-canada` | 6.0.2 | OFL-1.1 |
 
 Google has compiled more open-source code into the face tracker: OpenCV, TensorFlow Lite, Abseil,
@@ -168,7 +169,9 @@ FlatBuffers, gemmlowp, ruy, TCMalloc and libc++ (Apache-2.0), Eigen (MPL-2.0), P
 XNNPACK (BSD-3-Clause), Emscripten and musl (MIT).
 
 Only for building and testing: `vite` (MIT), `vitest` (MIT), `typescript` (Apache-2.0),
-`@playwright/test` (Apache-2.0) and `@types/node` (MIT).
+`@playwright/test` (Apache-2.0), `@types/node` and `@types/three` (MIT).
+
+The test avatar is calculated by [a script of ours](scripts/test-avatar.ts), from no other model.
 
 MPL-2.0 asks for two things: say where the source is, which `licenses.txt` does, so leave it in. And
 whoever changes the files of Mediabunny itself has to publish those changes.
