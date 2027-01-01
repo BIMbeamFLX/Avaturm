@@ -1,7 +1,7 @@
 import type { Session } from '../studio/session';
 import { byId, context2d, find, sizeCanvas } from './dom';
 import { clamp } from './numbers';
-import { PAD, SHORTEST, type View } from './view';
+import { PAD, SHORTEST, UNHEARD, type View } from './view';
 
 /** The whole episode on one line, with a window that shows and moves the view. */
 export class Overview {
@@ -34,7 +34,7 @@ export class Overview {
     const top = (height - row * colours.length) / 2;
     colours.forEach((colour, i) => {
       c.fillStyle = colour;
-      c.globalAlpha = session.isHeard(session.speakers[i]!) ? 1 : 0.4;
+      c.globalAlpha = session.isHeard(session.speakers[i]!) ? 1 : UNHEARD;
       for (const { from, to } of session.conversation.passages[i] ?? []) {
         c.fillRect(
           this.x(from),

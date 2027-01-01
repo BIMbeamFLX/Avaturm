@@ -7,7 +7,7 @@ import { byId, context2d, find, fromTemplate, setText, sizeCanvas } from './dom'
 import { clamp, clock, percent } from './numbers';
 import { Overview } from './overview';
 import { Thread } from './thread';
-import { PAD, View } from './view';
+import { PAD, UNHEARD, View } from './view';
 
 /** The lower part of a lane, where the tracked face is shown. */
 const FACE = 18;
@@ -170,7 +170,7 @@ export class Timeline {
     const { passages, loud } = session.conversation;
     heads.forEach(({ speaker, mark }, i) => {
       c.fillStyle = mark;
-      c.globalAlpha = session.isHeard(speaker) ? 1 : 0.4;
+      c.globalAlpha = session.isHeard(speaker) ? 1 : UNHEARD;
       this.drawVoice(speaker, i, passages[i] ?? [], loud[i] ?? 255);
       c.globalAlpha = 1;
       this.drawFace(speaker, i);

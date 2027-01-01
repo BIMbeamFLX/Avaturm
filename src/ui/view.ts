@@ -4,6 +4,8 @@ import { clamp } from './numbers';
 export const SHORTEST = 4;
 /** Pixels that stay free at both ends, so the playhead is whole at the very start and end. */
 export const PAD = 14;
+/** Strength of a voice that is muted: pale, but easy to see. */
+export const UNHEARD = 0.65;
 
 /** The stretch of the episode that the timeline shows, in seconds. */
 export class View {
