@@ -29,6 +29,8 @@ self.onmessage = async ({ data: { files, port } }: MessageEvent<OpenFiles>) => {
 function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
   let epoch = -1;
   let at: number[] = [];
+  /** Frames up to which the sound has been sent since the last jump. */
+  let sent: number[] = [];
   let wake = Promise.withResolvers<void>();
   /**
    * One search at a time per file. While the playhead is dragged, a jump comes with every picture,
@@ -50,8 +52,11 @@ function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
     if (track) {
       for await (const chunk of batched(decodeAudio(track, at[index]!))) {
         if (own !== epoch) return;
-        gone.delete(index);
         const end = chunk.start + chunk.left.length;
+        // After a read error, some of it comes again. Only what is new says that the file is back.
+        if (end <= sent[index]!) continue;
+        sent[index] = end;
+        gone.delete(index);
         send(index, own, chunk);
         while (own === epoch && end > at[index]! + AHEAD) await wake.promise;
         if (own !== epoch) return;
@@ -82,6 +87,7 @@ function serve(files: Blob[], tracks: Track[], port: MessagePort): () => void {
     at = data.at;
     if (data.type === 'start') {
       epoch = data.epoch;
+      sent = files.map(() => 0);
       files.forEach((_, index) => void feed(index, epoch));
     }
     wake.resolve();

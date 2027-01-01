@@ -20,22 +20,27 @@ let atOnce = 0;
 let slow = 0;
 /** The disk with the file is gone. */
 let away = false;
-const read = () => {
-  if (away) throw new DOMException('', 'NotReadableError');
+/** Nobody can read the file at this frame. */
+let bad = Infinity;
+interface FakeTrack {
+  failed: boolean;
+}
+/** A track that could not be read once stays like that. */
+const read = (track: FakeTrack, frame = 0) => {
+  track.failed ||= away || frame === bad;
+  if (track.failed) throw new DOMException('', 'NotReadableError');
+  return track;
 };
 vi.mock('../../src/audio/decode', () => ({
-  openAudio: async () => {
-    read();
-    return {};
-  },
-  async *decodeAudio(_: unknown, from: number): AsyncGenerator<PcmChunk> {
+  openAudio: async () => read({ failed: false }),
+  async *decodeAudio(track: FakeTrack, from: number): AsyncGenerator<PcmChunk> {
     searches++;
     atOnce = Math.max(atOnce, ++running);
     await new Promise((resolve) => setTimeout(resolve, slow));
     running--;
-    for (let start = from - (from % 960); start < END; start += 960) {
+    for (let start = Math.max(0, from - (from % 960) - 9600); start < END; start += 960) {
       if (start >= HOLE[0] && start < HOLE[1]) continue;
-      read();
+      read(track, start);
       decoded = Math.max(decoded, start + 960);
       const side = (s: 1 | -1) => Float32Array.from({ length: 960 }, (_, i) => sound(start + i, s));
       yield { start, left: side(1), right: side(-1) };
@@ -53,16 +58,19 @@ await import('../../src/audio/feed-worker');
 
 let worklet: MessagePort;
 let queue: PcmQueue;
+/** Frames that the worklet got. */
+let got = 0;
 let epoch = 0;
 
 beforeEach(async () => {
   const { port1, port2 } = new MessageChannel();
   worklet = port1;
   queue = new PcmQueue();
-  [decoded, searches, atOnce, slow] = [0, 0, 0, 0];
+  [decoded, searches, atOnce, slow, got, bad] = [0, 0, 0, 0, 0, Infinity];
   news.length = 0;
   worklet.onmessage = ({ data }: MessageEvent<Feed>) => {
     if (data.epoch !== epoch) return;
+    got += data.chunk?.left.length ?? 0;
     if (data.chunk) queue.push(data.chunk);
     else queue.finish();
   };
@@ -91,9 +99,10 @@ it('plays both sides of a file in their place, across a hole', async () => {
   expect(await firstWrong(0, 5 * SECOND)).toBe(-1);
 });
 
-it('goes on at the new place after a jump, and is silent after the end', async () => {
+it('goes on at the new place after every jump, and is silent after the end', async () => {
   await firstWrong(0, 12800);
   expect(await firstWrong(18 * SECOND + 80, 3 * SECOND)).toBe(-1);
+  expect(await firstWrong(5 * SECOND, 12800)).toBe(-1);
 });
 
 it('keeps only a few seconds of a long file in memory', async () => {
@@ -113,20 +122,36 @@ it('searches one place at a time while the playhead is dragged', async () => {
   expect(searches).toBeLessThan(12);
 });
 
-it('brings a voice back when its file can be read again', async () => {
+it('brings a voice back every time its file can be read again', async () => {
   await firstWrong(0, 12800);
-  away = true;
-  // It is silent, so the others can go on.
-  await vi.waitUntil(() => queue.has(END));
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  away = false;
-  const at = 10 * SECOND;
-  tell({ type: 'progress', at: [at] });
-  const [left, right] = [new Float32Array(128), new Float32Array(128)];
-  await vi.waitUntil(() => {
-    queue.read(at + 9600, left, right);
-    return left[0] !== 0;
-  }, 3000);
-  expect([...left]).toEqual(Array.from(left, (_, i) => Math.fround(sound(at + 9600 + i, 1))));
+  const gone = [{ type: 'gone', index: 0 }];
+  for (const at of [10 * SECOND, 15 * SECOND]) {
+    away = true;
+    tell({ type: 'progress', at: [at - 2 * SECOND] });
+    // It is silent, so the others can go on.
+    await vi.waitUntil(() => news.length === 1 + gone.length);
+    expect(queue.has(END)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    away = false;
+    tell({ type: 'progress', at: [at] });
+    const [left, right] = [new Float32Array(128), new Float32Array(128)];
+    await vi.waitUntil(() => {
+      queue.read(at + 9600, left, right);
+      return left[0] !== 0;
+    }, 3000);
+    expect([...left]).toEqual(Array.from(left, (_, i) => Math.fround(sound(at + 9600 + i, 1))));
+    expect(news).toEqual([{ type: 'open' }, ...gone]);
+    gone.push(gone[0]!);
+  }
+});
+
+it('sends nothing twice while it waits in front of a place that cannot be read', async () => {
+  bad = 1.2 * SECOND;
+  queue.restart(0);
+  tell({ type: 'start', epoch: ++epoch, at: [0] });
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(got).toBe(bad);
   expect(news).toEqual([{ type: 'open' }, { type: 'gone', index: 0 }]);
+  tell({ type: 'progress', at: [bad + 9600 + 960] });
+  await vi.waitUntil(() => got > bad, 3000);
 });
