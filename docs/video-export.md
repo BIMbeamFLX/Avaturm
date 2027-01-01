@@ -154,7 +154,20 @@ press.
 
 ## Measured
 
-Speed and memory follow with the finished export.
+Three speakers with changed voices, on the reference laptop (i9-13900HX, Intel graphics, on mains), no
+browser window, other programs at work. Pictures per second: 30 are as fast as the episode.
+
+| Episode | Browser | File | Time | Pictures per second | Size | Memory of the browser |
+|---|---|---|---|---|---|---|
+| 2:00 | Chromium 161, Windows | WebM | 46 to 61 s | 60 to 78 | 62 MB | 1.1 to 1.2 GB |
+| 2:00 | Chromium 161, Windows | MP4 | 63 s | 57 | 63 MB | 1.3 to 1.4 GB |
+| 2:00 | Firefox 162, Windows | WebM | 96 to 104 s | 35 to 37 | 38 MB | 1.4 GB |
+| 2:00 | Chromium 161, Linux in WSL, no graphics card | WebM | 253 s | 14 | 51 MB | not measured |
+| 2:00 | Firefox 162, Linux in WSL, no graphics card | WebM | 146 s | 25 | 38 MB | not measured |
+| 10:00 | Chromium 161, Windows, busy | WebM | 326 s | 55 | | 1.2 to 1.5 GB |
+
+Before the export, Chromium had 0.5 GB in the run of 10:00. The memory did not grow with the length. In
+a private window of Firefox the file is built in memory, and Mediabunny ends at 4 GiB.
 
 Chromium writes the colours as they are. Firefox converts them with the matrix of BT.601 and labels them
 BT.709: the colours of the speakers come out up to 12 of 255 steps different, and pure red gets 26 of
@@ -179,7 +192,7 @@ otherwise.
 | `tests/e2e/offline.spec.ts` | V27 |
 | Read in the code, no test: `latencyMode`, smooth edges in the video, what the worker does | V10, V14, V17 |
 | The measurement above | V9, V20 |
-| VLC and the media player of Windows: both kinds | the goal |
+| The example in VLC, and with the decoders of Windows: both kinds | the goal |
 | **Open:** a person watches an export of a real episode | the goal |
 
 ## Open decisions
