@@ -289,6 +289,15 @@ body {
   color: var(--bone-2);
   white-space: nowrap;
 }
+/* A narrow window has room for the buttons only. */
+@media (max-width: 1099px) {
+  .local {
+    display: none;
+  }
+  .actions {
+    margin-left: auto;
+  }
+}
 
 .actions {
   display: flex;
@@ -323,6 +332,8 @@ body {
 
 .actions .main {
   min-width: 136px;
+}
+.actions .main:not(:disabled) {
   color: var(--ink);
   background: var(--bone);
   box-shadow: none;
@@ -1500,7 +1511,7 @@ input[type='range'] {
   overflow: hidden;
   background: var(--table);
 }
-[data-state='empty'] :is(.room, .table, .actions) {
+[data-state='empty'] :is(.room, .table) {
   display: none;
 }
 [data-state='empty'] .welcome {

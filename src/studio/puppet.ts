@@ -21,6 +21,10 @@ export class Puppet {
   constructor(private readonly track: LiveTrack) {}
 
   /** The colour of the speaker, as in CSS. */
+  get colour(): string {
+    return this.tint;
+  }
+
   set colour(css: string) {
     this.tint = css;
     if (this.avatar) this.avatar.colour = css;

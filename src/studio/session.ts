@@ -1,10 +1,11 @@
 import { SAMPLE_RATE } from '../audio/format';
 import type { Status } from '../audio/messages';
 import { Player } from '../audio/player';
+import { testAvatar } from '../avatar/test-avatar';
 import { NATURAL, type VoiceSettings } from '../voice/settings';
 import { type Conversation, listen } from './conversation';
 import { namesOf } from './names';
-import { download, exportAudio, fileName } from './save';
+import { download, type Episode, exportEpisode, fileName } from './save';
 import { Speaker } from './speaker';
 
 export const MAX_SPEAKERS = 4;
@@ -31,8 +32,8 @@ export class Session {
   playing = false;
   /** Name of the file that is being opened. One without an index is read to its end for that. */
   opening: string | null = null;
-  /** Share 0..1 of a running export. */
-  exporting: number | null = null;
+  /** What is being exported, and the share 0..1 of it that is done. */
+  exporting: { what: 'audio' | 'video'; done: number } | null = null;
   /** The speaker whose original is heard while a button is held. */
   bypassed: Speaker | null = null;
 
@@ -85,9 +86,9 @@ export class Session {
     return this.abort !== null || this.speakers.some((s) => this.isUnsaved(s));
   }
 
-  /** There is work on this speaker that would be lost with them. Only what is heard is exported. */
-  isUnsaved({ tracking: { saved, step }, edited, hasSound }: Speaker): boolean {
-    return (edited && hasSound) || (!saved && (step === 'running' || step === 'done'));
+  /** There is work on this speaker that would be lost with them. */
+  isUnsaved({ tracking: { saved, step }, edited }: Speaker): boolean {
+    return edited || (!saved && (step === 'running' || step === 'done'));
   }
 
   isHeard(speaker: Speaker): boolean {
@@ -290,46 +291,58 @@ export class Session {
     }
   }
 
-  /** Must start with a click, or the browser refuses to ask where to save. */
-  async exportAudio(): Promise<void> {
+  /**
+   * Save the sound of the episode, or a video with the avatar of everybody on the table. Must start
+   * with a click, or the browser refuses to ask where to save.
+   */
+  async export(what: 'audio' | 'video'): Promise<void> {
     if (this.abort) return;
     const voices = this.speakers.filter((s) => s.hasSound);
     const heard = voices.filter((s) => this.isHeard(s));
-    if (heard.length === 0) {
+    if (heard.length === 0 && (what === 'audio' || voices.length > 0)) {
       this.onmessage('Nobody can be heard. Unmute a speaker first.');
       return;
     }
+    let note = '';
     if (heard.length < voices.length) {
       const others = listed(voices.filter((s) => !this.isHeard(s)));
-      this.onmessage(`${others} cannot be heard right now, so the export leaves them out.`);
+      note =
+        what === 'audio'
+          ? `${others} cannot be heard right now, so the export leaves them out.`
+          : `${others} cannot be heard right now. The video shows them without a voice.`;
     }
-    // Whatever is changed from now on is not in this export.
-    const edited = heard.filter((s) => s.edited);
+    // Whatever is changed from now on is not in this export. A recording without sound has only its
+    // start, and that is seen in a video.
+    const isIn = (s: Speaker) => (s.hasSound ? heard.includes(s) : what === 'video');
+    const edited = this.speakers.filter((s) => s.edited && isIn(s));
     for (const speaker of edited) speaker.edited = false;
     this.abort = new AbortController();
     try {
-      const job = {
-        speakers: heard.map(({ recording, voice, offset }) => ({
+      const episode: Episode = {
+        voices: heard.map(({ recording, voice, offset }) => ({
           file: recording,
           voice,
           offset: Math.round(offset * SAMPLE_RATE),
         })),
         length: Math.round(this.duration * SAMPLE_RATE),
       };
-      const copied = await exportAudio(
-        job,
-        fileName(this.title, '.wav'),
-        this.abort.signal,
-        (done) => {
-          this.exporting = done;
-          this.onprogress();
-        },
-      );
-      this.onmessage(
-        copied
-          ? 'The audio is saved. A copy stays in this browser until you open Avaturm again.'
-          : 'The audio is saved.',
-      );
+      if (what === 'video') {
+        episode.cast = this.speakers.map(({ name, puppet, tracking, offset }) => ({
+          name,
+          avatar: puppet.file ?? testAvatar(),
+          colour: puppet.colour,
+          track: tracking.track.moves,
+          offset,
+        }));
+      }
+      const copied = await exportEpisode(episode, this.title, this.abort.signal, (done) => {
+        // Before this, the dialog for the place lies over the page.
+        if (note && !this.exporting) this.onmessage(note);
+        this.exporting = { what, done };
+        this.onprogress();
+      });
+      const copy = copied ? ' A copy stays in this browser until you open Avaturm again.' : '';
+      this.onmessage(`The ${what} is saved.${copy}`);
     } catch (e) {
       for (const speaker of edited) speaker.edited = true;
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
