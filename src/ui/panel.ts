@@ -78,6 +78,7 @@ export class Panel {
   private readonly root = byId('panel');
   private readonly name = byId<HTMLInputElement>('name');
   private readonly offset = byId<HTMLInputElement>('offset');
+  private readonly glb = byId<HTMLInputElement>('glb');
   private readonly original = byId('original');
   private readonly face = byId('face');
   private readonly values = new FaceValues();
@@ -120,6 +121,11 @@ export class Panel {
     }
     fitInput(this.name);
     for (const owner of this.root.querySelectorAll('.sides b')) setText(owner, speaker.name);
+    const { file, problem } = speaker.puppet;
+    setText(byId('glb-name'), file?.name ?? 'Test avatar');
+    setText(find(byId('glb-problem'), 'p'), problem);
+    byId('glb-problem').hidden = !problem;
+    byId('drop-glb').hidden = !file;
 
     const preset = presetOf(speaker.voice);
     for (const [name, button] of this.presets) {
@@ -250,7 +256,7 @@ export class Panel {
   }
 
   private listen(): void {
-    const { session, name, offset, original } = this;
+    const { session, name, offset, original, glb } = this;
     name.addEventListener('input', () => fitInput(name));
     name.addEventListener('change', () => {
       if (this.speaker) session.rename(this.speaker, name.value);
@@ -262,6 +268,20 @@ export class Panel {
         session.setOffset(this.speaker, offset.valueAsNumber);
       }
       offset.value = String(this.speaker?.offset ?? 0);
+    });
+    byId('load-glb').addEventListener('click', () => glb.click());
+    glb.addEventListener('change', () => {
+      const [file] = glb.files ?? [];
+      if (this.speaker && file) void session.dress(this.speaker, file);
+      // The same file can be chosen again when it has been exported anew.
+      glb.value = '';
+    });
+    byId('drop-glb').addEventListener('click', () => {
+      if (this.speaker) void session.dress(this.speaker, null);
+    });
+    find(byId('glb-problem'), 'button').addEventListener('click', () => {
+      if (this.speaker) this.speaker.puppet.problem = '';
+      this.render();
     });
     byId('remove').addEventListener('click', (e) => {
       const { speaker } = this;

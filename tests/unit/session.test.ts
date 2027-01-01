@@ -40,6 +40,13 @@ const speaker = (file: File) =>
     solo: false,
     voice: { ...NATURAL },
     tracking: { step: 'running', progress: 0, saved: false, begun: Number.POSITIVE_INFINITY },
+    puppet: {
+      problem: '',
+      ready: false,
+      open: vi.fn(async () => {}),
+      load: vi.fn(async () => {}),
+    },
+    act: vi.fn(),
     seek: vi.fn(),
     tick: vi.fn(),
     close() {},
@@ -135,6 +142,76 @@ it('shows at once that it plays, even if the sound card still has to wake up', a
   expect(seen).toEqual([true]);
   awake.resolve();
   await pressed;
+});
+
+describe('avatars', () => {
+  it('shows them for all speakers, and for those who come later', async () => {
+    await session.add([anna]);
+    session.showAvatars(true);
+    player.time = 3;
+    await session.add([jonas]);
+    for (const { act, puppet } of session.speakers) {
+      expect(act).toHaveBeenLastCalledWith(true, expect.any(Number));
+      expect(puppet.open).toHaveBeenCalled();
+    }
+    session.showAvatars(false);
+    for (const { act } of session.speakers) expect(act).toHaveBeenLastCalledWith(false, 3);
+  });
+
+  it('lets the video go on until the avatar is there', async () => {
+    await session.add([anna]);
+    const [{ act, puppet }] = session.speakers as [Speaker];
+    const there = Promise.withResolvers<void>();
+    vi.mocked(puppet.open).mockReturnValue(there.promise);
+    session.showAvatars(true);
+    expect(act).not.toHaveBeenCalledWith(true, expect.anything());
+    there.resolve();
+    await vi.waitFor(() => expect(act).toHaveBeenLastCalledWith(true, 0));
+  });
+
+  it('goes back to the videos when they cannot be shown', async () => {
+    await session.add([anna]);
+    const [{ act, puppet }] = session.speakers as [Speaker];
+    vi.mocked(puppet.open).mockRejectedValue(new Error('No WebGL.'));
+    session.showAvatars(true);
+    await vi.waitFor(() => expect(session.avatars).toBe(false));
+    expect(act).toHaveBeenLastCalledWith(false, 0);
+    expect(messages).toEqual(['The avatars cannot be shown. No WebGL.']);
+  });
+
+  it('shows the one that has been loaded, or tells its speaker what is wrong', async () => {
+    await session.add([anna]);
+    const [who] = session.speakers as [Speaker];
+    const file = new File([], 'robot.glb');
+    vi.mocked(who.puppet.load).mockRejectedValueOnce(new Error('The bone Head is missing.'));
+    await session.dress(who, file);
+    expect(who.puppet.problem).toBe('robot.glb cannot be used. The bone Head is missing.');
+    expect(session.avatars).toBe(false);
+
+    await session.dress(who, file);
+    expect(who.puppet.load).toHaveBeenLastCalledWith(file);
+    expect(who.puppet.problem).toBe('');
+    expect(session.avatars).toBe(true);
+  });
+
+  it('leaves the videos alone when somebody decides for them while a file is loaded', async () => {
+    await session.add([anna, jonas]);
+    const [first, second] = session.speakers as [Speaker, Speaker];
+    const load = async ({ puppet }: Speaker, meanwhile: () => void) => {
+      const loaded = Promise.withResolvers<void>();
+      vi.mocked(puppet.load).mockReturnValueOnce(loaded.promise);
+      const dressed = session.dress(first, new File([], 'robot.glb'));
+      meanwhile();
+      loaded.resolve();
+      await dressed;
+    };
+    session.showAvatars(true);
+    await load(first, () => session.showAvatars(false));
+    expect(session.avatars).toBe(false);
+    await load(first, () => session.remove(first));
+    expect(session.avatars).toBe(false);
+    expect(second.act).not.toHaveBeenLastCalledWith(true, expect.anything());
+  });
 });
 
 describe('two speakers', () => {

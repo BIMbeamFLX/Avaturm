@@ -45,6 +45,9 @@ A track holds the face of one speaker for every frame of one video. It is a JSON
 - The unit of `p` is the centimetre of the tracker's average head model. Real heads and lenses
   differ, so use it for movement, not for measuring.
 - Weights are the raw output of the tracker. Smoothing and filling gaps is the job of the reader.
+  The app does it in [`src/track/clean.ts`](../src/track/clean.ts).
+- `eyeBlinkLeft` and `eyeBlinkRight` do not come near 1. Shut eyes reach 0.27 to 0.77 in our test
+  videos. For our avatars, 0.2 is open and 0.5 is shut.
 - Some frames may be missing: those before time 0, which an edit list has cut off, and those that
   cannot be decoded, up to the next key frame. So go by the times, never by the number of entries.
 - Long videos are tracked in stretches of 60 s, several at a time. Every tracker starts one second

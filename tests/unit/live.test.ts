@@ -32,6 +32,17 @@ describe('LiveTrack', () => {
     }
   });
 
+  it('lists the faces of a stretch across batches, without the pictures that have none', () => {
+    const faces = track.faces({ from: 9 / 25, to: 19 / 25 });
+    expect(faces.map(({ t }) => Math.round(t * 25))).toEqual([9, 10, 11, 15, 16, 19]);
+    expect(faces.map(({ weights, angles }) => [weights[0], weights.length, ...angles])).toEqual(
+      [9, 10, 11, 15, 16, 19].map((n) => [n, 2, n, 2, 3]),
+    );
+    expect(track.faces({ from: 2, to: 3 })).toEqual([]);
+    expect(track.faces({ from: -1, to: 0 }).length).toBe(1);
+    expect(new LiveTrack().faces({ from: 0, to: 1 })).toEqual([]);
+  });
+
   it('tells "no face" from "not tracked yet"', () => {
     expect(track.at(13 / 25)).toBeNull();
     expect(track.at(18 / 25)).toBeNull();

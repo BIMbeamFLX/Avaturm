@@ -3,10 +3,12 @@ import { primarySound } from '../audio/decode';
 import { PEAKS_PER_SECOND } from '../audio/format';
 import type { WaveformNews } from '../audio/waveform-worker';
 import { withIndex } from '../file/webm-index';
+import { pictureAt } from '../track/clean';
 import { FaceTracking } from '../track/face-tracking';
 import type { FaceView } from '../track/live';
 import { PictureFeed } from '../video/picture-feed';
 import { NATURAL, type VoiceSettings } from '../voice/settings';
+import { Puppet } from './puppet';
 
 /** No tile is wider than this, so larger pictures would only cost time. */
 const PICTURE_WIDTH = 1280;
@@ -35,7 +37,10 @@ async function openMedia(file: File): Promise<Media> {
   };
 }
 
-/** One person on the show: a video, the voice made from its sound, the track made of its face. */
+/**
+ * One person on the show: a video, the voice made from its sound, the track made of its face, and
+ * the avatar that the track moves.
+ */
 export class Speaker {
   /** Seconds the video lasts. */
   readonly duration: number;
@@ -54,7 +59,10 @@ export class Speaker {
   /** Loudness 0..255 over the whole video. Fills up while the sound is read. */
   readonly peaks: Uint8Array;
   readonly canvas = document.createElement('canvas');
-  /** Moment of the video that is on the canvas. */
+  readonly puppet: Puppet;
+  /** The avatar is seen, not the video. */
+  acting = false;
+  /** Moment of the video that is on the canvas, or that the avatar shows. */
   shownAt = 0;
   /** The tracker has got further, or has ended. */
   ontracking: () => void = () => {};
@@ -67,6 +75,8 @@ export class Speaker {
 
   private readonly feed: PictureFeed;
   private waveform: Worker | null = null;
+  /** The avatar is wanted, so the video rests. */
+  private resting = false;
 
   private constructor(
     readonly id: number,
@@ -89,11 +99,13 @@ export class Speaker {
     const show = (image: ImageBitmap, t: number) => {
       context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
       this.shownAt = t;
+      if (!this.resting) this.acting = false;
     };
     this.feed = new PictureFeed(recording, this.canvas, show);
     this.peaks = new Uint8Array(Math.ceil(duration * PEAKS_PER_SECOND));
 
     this.tracking = new FaceTracking(recording, duration);
+    this.puppet = new Puppet(this.tracking.track);
     this.tracking.onpicture = show;
     this.tracking.onchange = () => {
       if (this.followsTracker && this.tracking.step !== 'running') this.seek(this.offset);
@@ -109,31 +121,46 @@ export class Speaker {
     return speaker;
   }
 
-  /** The face on the canvas: null without a face, undefined while it is not tracked yet. */
+  /** The face of this moment: null without a face, undefined while it is not tracked yet. */
   get face(): FaceView | null | undefined {
     return this.tracking.track.at(this.shownAt);
   }
 
-  /** Until somebody moves the playhead, the canvas shows what the tracker is looking at. */
+  /** Until somebody moves the playhead, what the tracker is looking at is shown. */
   get followsTracker(): boolean {
     return this.tracking.onpicture !== null;
+  }
+
+  /** Let the avatar be seen, or the video again as soon as it has the picture of this moment. */
+  act(on: boolean, time: number): void {
+    if (on === this.resting) return;
+    this.resting = on;
+    // The tracker goes on painting the canvas, whatever is seen.
+    if (on || this.followsTracker) this.acting = on;
+    if (!this.followsTracker) this.seek(time);
   }
 
   /** Jump to a moment of the timeline. */
   seek(time: number): void {
     this.tracking.onpicture = null;
-    this.feed.open(this.inFile(time));
+    if (this.resting) this.tick(time);
+    else this.feed.open(this.inFile(time));
   }
 
   /** Call once per animation frame with the playhead. */
   tick(time: number): void {
-    if (time >= this.offset) this.feed.tick(this.inFile(time));
+    if (this.acting && !this.followsTracker) {
+      // Before the start and behind the end there is no face, so the avatar is at rest.
+      this.shownAt = pictureAt(time) - this.offset;
+    }
+    if (!this.resting && time >= this.offset) this.feed.tick(this.inFile(time));
   }
 
   close(): void {
     this.tracking.stop();
     this.waveform?.terminate();
     this.feed.close();
+    this.puppet.close();
   }
 
   private inFile(time: number): number {

@@ -53,7 +53,10 @@
         <canvas class="wood" aria-hidden="true"></canvas>
         <ol class="seats" id="seats"></ol>
         <p class="sign" id="sign" role="status">Off air</p>
-        <label class="lines"><input type="checkbox" id="lines" checked />Face lines</label>
+        <div class="options">
+          <label class="lines"><input type="checkbox" id="lines" checked />Face lines</label>
+          <div class="views" id="views" role="group" aria-label="Show" title="Video or avatar (A)"><button type="button" data-show="video">Video</button><button type="button" data-show="avatar">Avatar</button></div>
+        </div>
       </section>
 
       <aside class="panel" id="panel" aria-label="Selected speaker">
@@ -71,6 +74,13 @@
           <button type="button" class="original" id="original" aria-pressed="false"><svg aria-hidden="true"><use href="#i-ear" /></svg><span>Hold to hear the original</span></button>
         </section>
         <section class="part face" id="face" role="tabpanel" aria-labelledby="tab-face">
+          <div class="figure">
+            <p><span>Avatar</span><b id="glb-name"></b></p>
+            <button type="button" id="load-glb" title="A head with the bone Head and 51 shapes, as docs/avatar-contract.md describes it">Load GLB</button>
+            <button type="button" id="drop-glb">Use test avatar</button>
+            <input type="file" id="glb" accept=".glb,model/gltf-binary" hidden />
+          </div>
+          <div class="problem" id="glb-problem" role="status" hidden><p></p><button type="button">Dismiss</button></div>
           <div class="angles">
             <canvas id="head" width="112" height="128" aria-hidden="true"></canvas>
             <dl>

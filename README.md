@@ -8,17 +8,21 @@ other server.
 
 *The people in this picture are drawn, not filmed.*
 
+![The same speakers as avatars](docs/avatars.webp)
+
 ## What works
 
 - **Speakers.** One to four, each with a video of their own, played in sync.
 - **Face tracking.** 51 blendshape weights and the head pose for every frame, shown live and saved
   as one [track file](docs/track-format.md) per speaker.
+- **Avatars.** Every speaker has a 3D avatar that does what the face in the recording does, in sync
+  with the voice. It can be one of your own: [what it needs](docs/avatar-contract.md) is written down.
 - **Voices.** Pitch, formants, robot, radio, room and level for every speaker, with eight presets.
   You hear the change while you move a fader.
 - **Audio export.** The whole episode with the changed voices as one WAV file at 48 kHz, in sync
   with the videos. An unchanged voice does not go through the voice changer.
 
-Not there yet: the avatars, the video export and the show file. They are milestones 2 to 5 in
+Not there yet: the video export and the show file. They are milestones 3 to 5 in
 [START_PROMPT.md](START_PROMPT.md).
 
 ## Run it
@@ -46,11 +50,17 @@ Start all recordings at the same time. If one was started late, set its start un
 | Home, End | To the start or the end |
 | 1 to 4 | Select a speaker |
 | M, S | Mute or solo the selected speaker |
+| A | Show the avatars or the videos |
 | ↑ ↓ | Move the fader you have just used by one step |
 
 Hold **Hold to hear the original** to compare a changed voice with its recording. Double-click a
 fader for its neutral value. On the timeline, drag to move the playhead, turn the wheel to scroll
 and hold Ctrl while you turn it to zoom.
+
+To give the selected speaker another avatar, press **Load GLB** under **Face**. If a file does not
+fit, the app says what is missing. Avatars move without the trembling of the tracker and bridge gaps
+of up to half a second. In a longer one they go to rest until the face is back. The track file that
+you save has the values as they were measured.
 
 Chromium browsers ask where the WAV file should go and write straight to that place. Firefox writes
 it to its private storage first and then hands it over as a download. That copy is deleted the next
@@ -68,6 +78,13 @@ tracks are one file per speaker: if the browser asks whether it may download sev
 - **The export takes time, too.** 42 minutes with three changed voices took 5½ minutes there.
 - **Four videos in 1920 × 1080** play smoothly in Chromium. Firefox showed 10 to 25 pictures per
   second of each, and fewer while faces were tracked.
+- **Four avatars** got their 30 pictures per second in Chromium on the laptop above. In the Firefox of
+  the automated tests it was 15. That one has no window and puts the page together [without the
+  graphics card](https://github.com/mozilla-firefox/firefox/blob/main/gfx/thebes/gfxPlatform.cpp).
+  A Firefox with a window has not been measured.
+- **Avatars have no neutral face yet** when they follow a recording. The tracker sees raised brows in
+  the drawn test faces all the time, and so their avatars raise them, too. Behind drawn glasses it
+  sees less of a blink, and the eyes of the avatar do not always shut.
 - **Tracking takes memory.** Chromium needed 2.3 GB for three videos in 960 × 540, 3 to 4 GB for
   four in 1920 × 1080 and 5.5 GB for one in 3840 × 2160. The length hardly matters.
 - **Recordings made in a browser** have no index as WebM. Such a file is read once when you add it:
@@ -85,7 +102,7 @@ Tested with the automated tests in this repository:
 
 | | Windows 11 | Linux (Ubuntu 24.04 in WSL) |
 |---|---|---|
-| Chromium | 161 | 153 |
+| Chromium | 161 | 161 |
 | Firefox | 162 | 162 |
 
 Chrome and Edge are Chromium browsers.
@@ -116,7 +133,7 @@ Workers do not inherit the policy of the page, so let the server send this heade
 `npm run dev` and `npm run preview` do so already.
 
 ```
-Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self'; font-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self'; font-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'
 ```
 
 Keep footage in `input/`, tracks in `tracks/` and exports in `output/`. Git ignores all three, and
@@ -131,6 +148,7 @@ browsers are read once more when they are opened, to give them an index.
 | Folder | What it does |
 |---|---|
 | [`src/track`](src/track) | Finds the face in every frame and writes the track. Long videos are cut into stretches that several trackers work on. |
+| [`src/avatar`](src/avatar) | Checks, loads and draws an avatar, and moves it by the values of a face |
 | [`src/voice`](src/voice) | The voice changer: pitch and formants ([`pitch/`](src/voice/pitch)), robot, radio, room |
 | [`src/audio`](src/audio) | Decodes, resamples and mixes all speakers. Playing and exporting use the same mixer, so they sound the same. |
 | [`src/video`](src/video) | Shows the pictures that belong to the sound that is heard |
@@ -161,6 +179,7 @@ All parts that are shipped allow commercial use. Their licences are in
 | `@mediapipe/tasks-vision` | 0.10.35 | Apache-2.0 |
 | Face Landmarker model, `face_landmarker.task` | float16 | Apache-2.0 |
 | `mediabunny` | 1.66.8 | MPL-2.0 |
+| `three` | 0.188.0 | MIT |
 | `@fontsource-variable/radio-canada` | 6.0.2 | OFL-1.1 |
 
 Google has compiled more open-source code into the face tracker: OpenCV, TensorFlow Lite, Abseil,
@@ -168,7 +187,10 @@ FlatBuffers, gemmlowp, ruy, TCMalloc and libc++ (Apache-2.0), Eigen (MPL-2.0), P
 XNNPACK (BSD-3-Clause), Emscripten and musl (MIT).
 
 Only for building and testing: `vite` (MIT), `vitest` (MIT), `typescript` (Apache-2.0),
-`@playwright/test` (Apache-2.0) and `@types/node` (MIT).
+`@playwright/test` (Apache-2.0), `@types/node` and `@types/three` (MIT).
+
+The test avatar is calculated by [a script of ours](scripts/test-avatar.ts), from no other model.
+`npm run avatar` writes it again.
 
 MPL-2.0 asks for two things: say where the source is, which `licenses.txt` does, so leave it in. And
 whoever changes the files of Mediabunny itself has to publish those changes.
