@@ -278,12 +278,15 @@ export class Session {
         const player = await this.player;
         player.onstatus = (status) => this.follow(status);
         await player.open(this.speakers.map((s) => s.file));
+        // Somebody may have jumped or pressed Play before the player was ready.
+        const { time } = this;
         this.ready = player;
         player.setVolume(this.volume);
         this.updateChannels();
         // The pictures stay as they are: they may still follow their trackers.
-        this.seekSound(this.time);
+        this.seekSound(time);
         if (this.speakers.length === 0) this.playing = false;
+        if (this.playing) await player.play();
       } catch (e) {
         this.onmessage(`Sound does not work. ${e instanceof Error ? e.message : String(e)}`);
       }
