@@ -19,9 +19,9 @@ const pauseAfter = (attempt: number) => 1000 * 3 ** attempt;
  * The CPU is the default: integrated graphics, which browsers prefer on laptops, take three times
  * as long, and they cannot be shared by several trackers. `?delegate=GPU` is worth a try on others.
  */
-const delegate: Delegate =
+export const delegate: Delegate =
   new URLSearchParams(location.search).get('delegate')?.toUpperCase() === 'GPU' ? 'GPU' : 'CPU';
-const modelUrl = new URL('models/face_landmarker.task', document.baseURI).href;
+export const modelUrl = new URL('models/face_landmarker.task', document.baseURI).href;
 
 /** Turns the video of one speaker into a track. */
 export class FaceTracking {
